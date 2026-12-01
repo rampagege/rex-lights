@@ -78,3 +78,46 @@ struct BuiltinPetTests {
         #expect(BuiltinPets.retireCopies(in: store).isEmpty)   // nothing left to do
     }
 }
+
+@Suite("Built-in pet art")
+struct BuiltinPetArtTests {
+    final class XMLCheck: NSObject, XMLParserDelegate {
+        var root: String?
+        func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?, qualifiedName: String?, attributes: [String: String] = [:]) {
+            if root == nil { root = name }
+        }
+    }
+
+    @Test func everyBuiltInIsCompleteAndWellFormed() {
+        for pet in BuiltinPets.all {
+            #expect(pet.manifest.problems().isEmpty, "\(pet.id)")
+            #expect(pet.manifest.referencedFiles == Set(pet.files.keys), "\(pet.id)")
+            for key in PetMoodKey.allCases {
+                #expect(pet.manifest.resolve(key)?.isFallback == false, "\(pet.id) draws \(key)")
+            }
+            for (file, svg) in pet.files {
+                let check = XMLCheck()
+                let parser = XMLParser(data: Data(svg.utf8))
+                parser.delegate = check
+                #expect(parser.parse(), "\(pet.id)/\(file) is well-formed: \(parser.parserError.map { "\($0)" } ?? "")")
+                #expect(check.root == "svg", "\(pet.id)/\(file)")
+                // macOS draws SVG text poorly; the pets use paths for letters.
+                #expect(!svg.contains("<text"), "\(pet.id)/\(file) has no <text>")
+            }
+        }
+    }
+
+    @Test func namesDoNotCollide() {
+        let pets = BuiltinPets.all
+        #expect(Set(pets.map(\.id)).count == pets.count)
+        let names = pets.flatMap { Array($0.names) }
+        #expect(Set(names).count == names.count)
+        #expect(BuiltinPets.reservedNames.isDisjoint(with: PetPackName.builtinAliases))
+    }
+
+    @Test func rexyIsTheDefaultAndListedFirst() {
+        #expect(BuiltinPets.defaultPet == BuiltinPets.rexy)
+        #expect(BuiltinPets.all.first == BuiltinPets.rexy)
+        #expect(Set(BuiltinPets.all.map(\.id)) == ["rexy", "orange-cat", "glimmer", "inko", "beep"])
+    }
+}

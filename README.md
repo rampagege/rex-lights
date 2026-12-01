@@ -25,7 +25,7 @@ macOS 悬浮长条灯 + 桌面宠物 + 菜单栏图标，实时显示 [Rex](http
 - **字幕**：灯条右侧滚动显示最要紧 agent 的状态、标题和最新消息；有人等你时只轮播等你的那些
 - **菜单栏图标**：按状态计数——彩色底上写数量：等你（琥珀）、运行中（蓝）、闲置（灰），出错（红）和刚完成（绿）有才出现；断线时显示红框「?」
 - **桌面宠物**：表情跟着最要紧的状态变——睡觉 / 干活 / 跳着喊 ! / 出错 / 开心 / 离线；点它直接跳到最需要你的 agent。
-  内置「橘猫」（默认）和「灯团」，也可以自己做（见下文）
+  内置「小恐龙 Rexy」（默认）、「橘猫」、「萤火虫 Glimmer」、「小章鱼 Inko」、「小机器人 Beep」和「灯团」，也可以自己做（见下文）
 
 ## 用法
 
@@ -52,7 +52,7 @@ macOS 悬浮长条灯 + 桌面宠物 + 菜单栏图标，实时显示 [Rex](http
 ## 自定义宠物
 
 宠物包就是一个文件夹：`~/Library/Application Support/Rex Lights/pets/<名字>/`，里面放 `pet.json` 和图片（SVG / PNG / GIF / JPG）。
-改了文件宠物立刻更新；格式说明在同一个文件夹的 `README.md`。内置的「橘猫」可以当模板：它的文件在旁边的 `built-in pets/orange-cat/`（只读，每次启动按 app 自带的版本重写），复制出来改个名字就是自己的宠物；也可以让 Claude 用 MCP 的 `pet_get 橘猫` 读出来照着画。设置 → 宠物 里选择、调大小。
+改了文件宠物立刻更新；格式说明在同一个文件夹的 `README.md`。内置宠物都可以当模板：文件在旁边的 `built-in pets/<id>/`（`rexy`、`orange-cat`、`glimmer`、`inko`、`beep`；只读，每次启动按 app 自带的版本重写），复制出来改个名字就是自己的宠物；也可以让 Claude 用 MCP 的 `pet_get` 读出来照着画。设置 → 宠物 里选择、调大小。
 
 ```json
 { "size": 80, "moods": {
@@ -125,7 +125,7 @@ defaults write dev.rexlights.RexLights rexPath /path/to/rex
 ## 代码结构
 
 ```
-Sources/RexLightsCore/   纯逻辑，有测试：事件/快照解析、状态模型、灯色策略、终端画面 HTML 解析、确认框识别、宠物包格式与存储、内置宠物（橘猫）
+Sources/RexLightsCore/   纯逻辑，有测试：事件/快照解析、状态模型、灯色策略、终端画面 HTML 解析、确认框识别、宠物包格式与存储、内置宠物（OriginalPets.swift、SampleCat.swift）
 Sources/RexLights/       App：CLI 封装、AgentMonitor、灯条 + 字幕（CALayer）、宠物（CALayer，含皮肤与热加载）、MCP server、悬停列表、画面预览与总览、设置（SwiftUI）、菜单栏
 scripts/build-app.sh     打包 .app（ad-hoc 签名，LSUIElement 无 Dock 图标）
 ```

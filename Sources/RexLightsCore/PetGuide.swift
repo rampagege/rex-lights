@@ -38,7 +38,7 @@ public enum PetGuide {
     # Rex Lights pet packs
 
     Each folder here is one pet; the folder name is the pet's name. It holds `pet.json` and images (SVG / PNG / GIF / JPG).
-    Edit a file and the desktop pet updates right away; versions that get overwritten move to `_Archive/`. The built-in Glowblob isn't here — it's drawn in code.
+    Edit a file and the desktop pet updates right away; versions that get overwritten move to `_Archive/`. The built-in pets (Rexy, Orange Cat, Glimmer, Inko, Beep) live next door in `../built-in pets/`, read-only; copy one in here under a new name to make it your own. Glowblob is drawn in code and has no files.
 
     ## pet.json
 
@@ -76,7 +76,7 @@ public enum PetGuide {
     # Rex Lights 宠物包
 
     每个子文件夹是一只宠物，文件夹名就是宠物名，里面放 `pet.json` 和图片（SVG / PNG / GIF / JPG）。
-    改了文件，桌面宠物马上更新；被覆盖的旧版本会移到 `_Archive/`。内置的「灯团」不在这里，是代码画的。
+    改了文件，桌面宠物马上更新；被覆盖的旧版本会移到 `_Archive/`。内置宠物（小恐龙、橘猫、萤火虫、小章鱼、小机器人）在隔壁的 `../built-in pets/` 里，只读；复制一份到这里、换个名字，就能改成自己的。「灯团」是代码画的，没有文件。
 
     ## pet.json
 

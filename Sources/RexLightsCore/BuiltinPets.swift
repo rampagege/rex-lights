@@ -19,8 +19,14 @@ public struct BuiltinPet: Sendable, Equatable {
 }
 
 public enum BuiltinPets {
-    /// Besides these, Glowblob is built in too: drawn in code, picked with "".
-    public static var all: [BuiltinPet] { [orangeCat] }
+    /// In the order they're offered. Besides these, Glowblob is built in
+    /// too: drawn in code, picked with "".
+    public static var all: [BuiltinPet] { [rexy, orangeCat, Glimmer.pet, Inko.pet, Beep.pet] }
+
+    /// What a new install shows.
+    public static var defaultPet: BuiltinPet { rexy }
+
+    public static var rexy: BuiltinPet { Rexy.pet }
 
     public static var orangeCat: BuiltinPet {
         BuiltinPet(

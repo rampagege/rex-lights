@@ -402,7 +402,7 @@ final class MCPServer {
     // MARK: Switching
 
     private static var currentPack: String {
-        CFPreferencesCopyAppValue("petPack" as CFString, PetLibrary.appID as CFString) as? String ?? BuiltinPets.orangeCat.id
+        CFPreferencesCopyAppValue("petPack" as CFString, PetLibrary.appID as CFString) as? String ?? BuiltinPets.defaultPet.id
     }
 
     private static var appIsRunning: Bool {
