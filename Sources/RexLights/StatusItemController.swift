@@ -148,10 +148,13 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let monitor: AgentMonitor
     private let menuBuilder: () -> NSMenu
+    /// The version a waiting update would bring, if any.
+    private let availableUpdate: () -> String?
 
-    init(monitor: AgentMonitor, menuBuilder: @escaping () -> NSMenu) {
+    init(monitor: AgentMonitor, menuBuilder: @escaping () -> NSMenu, availableUpdate: @escaping () -> String?) {
         self.monitor = monitor
         self.menuBuilder = menuBuilder
+        self.availableUpdate = availableUpdate
         super.init()
         let menu = NSMenu()
         menu.delegate = self
@@ -170,8 +173,10 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             counts[signal] = monitor.count(signal)
         }
         let segments = MenuBarSummary.segments(counts: counts, showIdle: monitor.settings.showResting)
-        item.button?.image = Self.icon(segments: segments, offline: offline)
+        let update = availableUpdate()
+        item.button?.image = Self.icon(segments: segments, offline: offline, updateAvailable: update != nil)
         item.button?.toolTip = summary(offline: offline)
+            + (update.map { L("\nRex Lights \($0) is available", "\nRex Lights \($0) 可以更新了") } ?? "")
     }
 
     /// "2 need you · 3 working", for the icon's tooltip.
@@ -203,8 +208,9 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     /// The menu bar icon is a count, not a list — the bar already shows each
     /// agent: one colored pill per state with its number on it (waiting,
     /// failed, running, just finished, idle), only for states that have any.
-    /// Offline is a red-rimmed "?".
-    static func icon(segments: [MenuBarSummary.Segment], offline: Bool) -> NSImage {
+    /// Offline is a red-rimmed "?". A waiting update adds a small dot at the
+    /// top right, the usual "something new" mark, much smaller than a pill.
+    static func icon(segments: [MenuBarSummary.Segment], offline: Bool, updateAvailable: Bool = false) -> NSImage {
         let font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .bold)
         // Whole points throughout: on a 1× display a half-point edge blurs and
         // makes pills look different sizes. One digit makes a 14 × 14 circle.
@@ -215,7 +221,9 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         let widths = items.map { item in
             max(pillHeight, ceil((item.text as NSString).size(withAttributes: [.font: font]).width) + textPad * 2)
         }
-        let size = NSSize(width: widths.reduce(0, +) + gap * CGFloat(items.count - 1), height: 16)
+        let pillsWidth = widths.reduce(0, +) + gap * CGFloat(items.count - 1)
+        let dot: CGFloat = 6, dotGap: CGFloat = 1
+        let size = NSSize(width: pillsWidth + (updateAvailable ? dotGap + dot : 0), height: 16)
 
         // Colors resolve inside the handler, against the menu bar's appearance.
         let image = NSImage(size: size, flipped: false) { _ in
@@ -240,6 +248,12 @@ final class StatusItemController: NSObject, NSMenuDelegate {
                 let baseline = rect.midY - font.capHeight / 2
                 text.draw(at: NSPoint(x: rect.midX - textWidth / 2, y: baseline + font.descender))
                 x += width + gap
+            }
+            if updateAvailable {
+                // The menu bar's own text color: reads on any menu bar, and
+                // isn't one of the state colors.
+                NSColor.labelColor.setFill()
+                NSBezierPath(ovalIn: NSRect(x: pillsWidth + dotGap, y: 16 - dot - 1, width: dot, height: dot)).fill()
             }
             return true
         }

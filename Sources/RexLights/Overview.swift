@@ -50,10 +50,11 @@ final class OverviewController {
         isShown ? close() : show()
     }
 
-    func show() {
+    /// Opens on the given screen, or the one with the pointer.
+    func show(on chosen: NSScreen? = nil) {
         guard !isShown else { return }
         let mouse = NSEvent.mouseLocation
-        let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
+        let screen = chosen ?? NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
         guard let frame = screen?.frame else { return }
 
         let panel = OverviewPanel(frame: frame)
@@ -235,17 +236,23 @@ struct OverviewView: View {
                         .font(.title3)
                         .foregroundStyle(.secondary)
                 } else {
-                    ScrollView(.vertical, showsIndicators: false) {
-                        VStack(alignment: .leading, spacing: 36) {
-                            ForEach(rows.indices, id: \.self) { r in
-                                HStack(alignment: .top, spacing: Self.gap) {
-                                    ForEach(rows[r], id: \.id) { session in
-                                        column(session, width: cardWidth)
+                    GeometryReader { viewport in
+                        ScrollView(.vertical, showsIndicators: false) {
+                            VStack(alignment: .leading, spacing: 36) {
+                                ForEach(rows.indices, id: \.self) { r in
+                                    HStack(alignment: .top, spacing: Self.gap) {
+                                        ForEach(rows[r], id: \.id) { session in
+                                            column(session, width: cardWidth)
+                                        }
                                     }
                                 }
                             }
+                            .padding(.bottom, 40)
+                            // The scroll view keeps clicks from the backdrop behind it, so
+                            // the empty space between and below the cards closes too.
+                            .frame(minWidth: viewport.size.width, minHeight: viewport.size.height, alignment: .topLeading)
+                            .background { Color.clear.contentShape(Rectangle()).onTapGesture(perform: onClose) }
                         }
-                        .padding(.bottom, 40)
                     }
                 }
             }

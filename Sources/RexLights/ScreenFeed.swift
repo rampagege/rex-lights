@@ -25,6 +25,9 @@ final class ScreenFeed {
 
     static let interval: TimeInterval = 1
 
+    /// In demo mode (`--demo`), where screens come from instead of Rex.
+    @ObservationIgnored var demoScreens: (@MainActor (ScreenTarget) -> TerminalScreen?)?
+
     init(cliProvider: @escaping @MainActor (String?) -> RexCLI?) {
         self.cliProvider = cliProvider
     }
@@ -87,6 +90,10 @@ final class ScreenFeed {
         guard !inFlight else { return }
         let targets = watched
         guard !targets.isEmpty else { return }
+        if let demoScreens {
+            store(Dictionary(uniqueKeysWithValues: targets.compactMap { t in demoScreens(t).map { (t.blockID, $0) } }), readAt: Date())
+            return
+        }
         inFlight = true
         defer { inFlight = false }
         // One `rex do` per host, all at once.

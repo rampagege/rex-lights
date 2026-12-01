@@ -126,7 +126,8 @@ final class AgentMonitor {
     /// for README recordings. No sounds, nothing sent anywhere. With `hold`,
     /// the script stays at that second.
     func startDemo(hold: TimeInterval? = nil) {
-        let start = Date()
+        // Held at second N: N seconds have passed, so times read "N sec. ago".
+        let start = Date().addingTimeInterval(-(hold ?? 0))
         demoStart = start
         demoHold = hold
         connection = .connected

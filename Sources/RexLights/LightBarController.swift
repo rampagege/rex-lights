@@ -185,6 +185,16 @@ final class LightBarController: NSObject, NSWindowDelegate {
         }
     }
 
+    /// Keeps this agent's preview open without a hover (demo recordings).
+    func pinPreview(agentID: String) {
+        popover.pin(previewAgentID: agentID, from: bar) { [weak self] in
+            self?.bar.lightRect(for: agentID) ?? self?.bar.capsuleFrame ?? .zero
+        }
+    }
+
+    /// The screen the bar is on.
+    var screen: NSScreen? { panel.screen }
+
     private var previewAgentID: String? {
         guard settings.hoverPreview, case let .light(id) = hoverTarget else { return nil }
         return id

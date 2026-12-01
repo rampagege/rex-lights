@@ -40,7 +40,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             menuProvider: menu
         )
         pet = PetController(monitor: monitor, settings: settings, library: library, menuProvider: menu)
-        statusItem = StatusItemController(monitor: monitor, menuBuilder: menu)
+        statusItem = StatusItemController(
+            monitor: monitor, menuBuilder: menu, availableUpdate: { [unowned self] in updater.available?.version }
+        )
         settingsWindow.onPreviewSizeEditing = { [weak self] editing in self?.bar?.previewSizeEditing(editing) }
 
         monitor.onChange.append { [weak self] in
@@ -67,12 +69,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let arguments = CommandLine.arguments
         if arguments.contains("--demo") {
-            // Made-up agents for README recordings (scripts/readme-media.sh);
-            // no Rex, no update checks. --demo-hold N stays at second N.
-            let hold = arguments.firstIndex(of: "--demo-hold").flatMap { i in
-                arguments.indices.contains(i + 1) ? TimeInterval(arguments[i + 1]) : nil
+            // Made-up agents and screens for README recordings
+            // (scripts/readme-media.sh); no Rex, no update checks.
+            //   --demo-hold N       stays at second N of the script
+            //   --demo-preview ID   keeps that block's hover preview open
+            //   --demo-overview     opens the overview on the bar's screen
+            func value(_ flag: String) -> String? {
+                arguments.firstIndex(of: flag).flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
             }
-            monitor.startDemo(hold: hold)
+            monitor.startDemo(hold: value("--demo-hold").flatMap(TimeInterval.init))
+            feed.demoScreens = { [unowned self] target in
+                monitor.agents.first { $0.blockID == target.blockID }.map(DemoScript.screen(for:))
+            }
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(1.5))
+                guard let self else { return }
+                if let block = value("--demo-preview"), let agent = monitor.agents.first(where: { $0.blockID == block }) {
+                    bar?.pinPreview(agentID: agent.id)
+                }
+                if arguments.contains("--demo-overview") { overview?.show(on: bar?.screen) }
+            }
         } else {
             monitor.start()
             updater.start()
@@ -284,8 +300,12 @@ final class PreviewRenderer: NSObject, NSApplicationDelegate {
               Seg(signal: .finished, count: 1), Seg(signal: .resting, count: 12)], false),
             ([Seg(signal: .working, count: 3)], false),
             ([], true),
+            ([Seg(signal: .working, count: 1), Seg(signal: .resting, count: 5)], false),
         ]
-        let icons = cases.map { StatusItemController.icon(segments: $0.segments, offline: $0.offline) }
+        // The last one with a waiting update.
+        let icons = cases.enumerated().map { i, c in
+            StatusItemController.icon(segments: c.segments, offline: c.offline, updateAvailable: i == cases.count - 1)
+        }
         let rowHeight: CGFloat = 40, columnWidth: CGFloat = 200
         let size = NSSize(width: columnWidth * 2, height: rowHeight * CGFloat(icons.count))
         let sheet = NSImage(size: size, flipped: true) { _ in
