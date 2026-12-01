@@ -171,3 +171,51 @@ public enum OverviewNavigation {
         }
     }
 }
+
+/// The overview's wall of screens, like a multi-camera monitor: every agent
+/// one tile of the same size, in a grid. Picks the number of columns that
+/// makes the tiles biggest while all of them fit on one screen (each count
+/// is limited by the width or by the height its rows need); only when even
+/// the smallest tiles don't fit does the grid get taller and scroll.
+public enum OverviewGrid {
+    public struct Result: Equatable, Sendable {
+        public var columns: Int
+        public var tileWidth: CGFloat
+        /// Everything fits in the height given, no scrolling.
+        public var fits: Bool
+    }
+
+    public static let gap: CGFloat = 20
+    /// A tile's screen is this many times its width high…
+    public static let aspect: CGFloat = 0.56
+    /// …plus its name and details below.
+    public static let footer: CGFloat = 56
+    public static let minWidth: CGFloat = 260
+    public static let maxWidth: CGFloat = 720
+
+    public static func tileHeight(width: CGFloat) -> CGFloat { (width * aspect).rounded() + footer }
+
+    public static func layout(count: Int, width: CGFloat, height: CGFloat) -> Result {
+        guard count > 0 else { return Result(columns: 1, tileWidth: maxWidth, fits: true) }
+        var best: Result?
+        var most: Result?
+        for columns in 1...count {
+            let byWidth = min(maxWidth, ((width - gap * CGFloat(columns - 1)) / CGFloat(columns)).rounded(.down))
+            guard byWidth >= minWidth else { break }
+            let rows = (count + columns - 1) / columns
+            let rowHeight = (height - gap * CGFloat(rows - 1)) / CGFloat(rows)
+            let byHeight = ((rowHeight - footer) / aspect).rounded(.down)
+            let tile = min(byWidth, byHeight)
+            if tile >= minWidth, tile > (best?.tileWidth ?? 0) {
+                best = Result(columns: columns, tileWidth: tile, fits: true)
+            }
+            most = Result(columns: columns, tileWidth: byWidth, fits: false)
+        }
+        return best ?? most ?? Result(columns: 1, tileWidth: max(minWidth, min(maxWidth, width)), fits: false)
+    }
+
+    /// Tile indexes column by column, for the arrow keys.
+    public static func columns(count: Int, columns: Int) -> [[Int]] {
+        (0..<max(columns, 1)).map { c in Array(stride(from: c, to: count, by: max(columns, 1))) }
+    }
+}

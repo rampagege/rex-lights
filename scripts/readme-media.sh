@@ -131,8 +131,8 @@ fi
 # The preview of the agent that needs you (second 6 of the script), kept open
 # without a hover, and the overview of every screen.
 if want previews; then
-# The overview at second 14 (one failed, red; one finished, green): no answer
-# buttons, so three cards fit a column. The menu bar is left out.
+# The overview at second 6 too: the waiting agent first, its answers over its
+# tile. The menu bar is left out.
 for lang in en zh; do
   [ "$lang" = en ] && language=english || language=chinese
   backdrop "$SX" "$SY" "$SW" "$SH" wallpaper
@@ -142,7 +142,7 @@ for lang in en zh; do
   still $((WX - 28)) $((WY - 28)) $((WW + 56)) $((WH + 56)) "$OUT/preview-$lang.webp"
 
   demo -language "$language" -barVisible "$YES" -petVisible "$NO" -captionVisible "$NO" -hoverPreview "$NO" \
-    --demo-hold 14 --demo-overview -barOrigin "\"{{$((SX + 40)), $((SY + 40))}, {300, 34}}\""
+    --demo-hold 6 --demo-overview -barOrigin "\"{{$((SX + 40)), $((SY + 40))}, {300, 34}}\""
   still "$SX" $((MAINH - SY - SH + 34)) "$SW" $((SH - 34)) "$OUT/overview-$lang.webp"
 done
 fi

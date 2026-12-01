@@ -66,7 +66,7 @@ final class OverviewController {
         panel.onResignKey = { [weak self] in self?.close() }
         order = OverviewView.urgencyOrder(monitor)
         // The most urgent card is picked to start with.
-        selection.agentID = OverviewView.ordered(monitor, order: order).first?.agents.first?.id
+        selection.agentID = OverviewView.ordered(monitor, order: order).first?.id
         let view = OverviewView(
             monitor: monitor, feed: feed, size: frame.size,
             order: order,
@@ -84,8 +84,16 @@ final class OverviewController {
             return self.handleKey(event) ? nil : event
         }
         let host = NSHostingView(rootView: view)
-        host.frame = NSRect(origin: .zero, size: frame.size)
-        panel.contentView = host
+        // Frosted glass, so the apps and desktop behind don't show through.
+        let glass = NSVisualEffectView(frame: NSRect(origin: .zero, size: frame.size))
+        glass.material = .hudWindow
+        glass.blendingMode = .behindWindow
+        glass.state = .active
+        glass.appearance = NSAppearance(named: .darkAqua)
+        host.frame = glass.bounds
+        host.autoresizingMask = [.width, .height]
+        glass.addSubview(host)
+        panel.contentView = glass
         panel.alphaValue = 0
         panel.makeKeyAndOrderFront(nil)
         NSAnimationContext.runAnimationGroup { context in
@@ -132,7 +140,8 @@ extension OverviewController {
         default: nil
         }
         if let direction {
-            let columns = OverviewView.ordered(monitor, order: order).map { $0.agents.map(\.id) }
+            let size = panel?.frame.size ?? CGSize(width: 1440, height: 900)
+            let columns = OverviewView.navigationColumns(monitor: monitor, order: order, size: size)
             selection.agentID = OverviewNavigation.move(direction, from: selection.agentID, in: columns)
             return true
         }
@@ -210,9 +219,9 @@ struct OverviewView: View {
     let monitor: AgentMonitor
     let feed: ScreenFeed
     let size: CGSize
-    /// Session IDs in the order they had when the overview opened. The order
+    /// Agent IDs in the order they had when the overview opened. The order
     /// stays put while it's open (answering one agent mustn't slide another
-    /// under the pointer); sessions that appear later go at the end.
+    /// under the pointer); agents that appear later go at the end.
     let order: [String]
     let onJump: (Agent) -> Void
     let onClose: () -> Void
@@ -222,52 +231,38 @@ struct OverviewView: View {
     /// for a moment.
     @State private var layoutVersion = 0
 
-    private static let gap: CGFloat = 28
     private static let hPad: CGFloat = 56
 
-    typealias Session = (id: String, label: String, agents: [Agent])
-
-    @MainActor
-    static func grouped(_ monitor: AgentMonitor) -> [Session] {
-        var result: [Session] = []
-        for agent in monitor.agents {
-            if let last = result.last, last.id == agent.sessionID {
-                result[result.count - 1].agents.append(agent)
-            } else {
-                result.append((agent.sessionID, agent.sessionName, [agent]))
-            }
-        }
-        return result
-    }
-
-    /// Sessions in the bar's order, except that sessions with an agent
-    /// waiting on you (then failed ones) come first: they're why you opened it.
+    /// The bar's order, except that agents waiting on you come first, then
+    /// failed ones: they're why you opened it.
     @MainActor
     static func urgencyOrder(_ monitor: AgentMonitor) -> [String] {
-        func rank(_ session: Session) -> Int {
-            let best = session.agents.map(monitor.signal(for:)).min() ?? .resting
-            return best <= .failed ? best.rawValue : Signal.failed.rawValue + 1
+        func rank(_ agent: Agent) -> Int {
+            switch monitor.signal(for: agent) {
+            case .needsYou: return 0
+            case .failed: return 1
+            default: return 2
+            }
         }
-        return grouped(monitor).enumerated()
+        return monitor.agents.enumerated()
             .sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }
             .map(\.element.id)
     }
 
-    private var sessions: [Session] { Self.ordered(monitor, order: order) }
-
-    /// The sessions in `order`, ones that came later at the end.
+    /// The agents in `order`, ones that came later at the end (in the bar's order).
     @MainActor
-    static func ordered(_ monitor: AgentMonitor, order: [String]) -> [Session] {
-        let all = grouped(monitor)
+    static func ordered(_ monitor: AgentMonitor, order: [String]) -> [Agent] {
         let position = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
-        return all.enumerated()
+        return monitor.agents.enumerated()
             .sorted { (position[$0.element.id] ?? order.count + $0.offset, $0.offset) < (position[$1.element.id] ?? order.count + $1.offset, $1.offset) }
             .map(\.element)
     }
 
+    private var agents: [Agent] { Self.ordered(monitor, order: order) }
+
     /// What decides where cards sit: which agents, and which show answers.
     private var layoutKey: String {
-        sessions.flatMap(\.agents).map { agent in
+        agents.map { agent in
             let options = agent.state == .blocked
                 ? (feed.screens[agent.blockID].flatMap { ChoicePrompt.detect(in: $0.texts) }?.options.count ?? -1)
                 : 0
@@ -277,38 +272,37 @@ struct OverviewView: View {
 
     private var targets: Set<ScreenTarget> { Set(monitor.agents.map(\.screenTarget)) }
 
-    /// Columns and card size for sessions with these agent counts: as many
-    /// columns as fit (one per session), cards as big as the screen allows,
-    /// so that a column of up to three cards fits its height, between 300
-    /// and 720 pt wide.
-    static func layout(sessions counts: [Int], in size: CGSize) -> (columns: Int, cardWidth: CGFloat, contentWidth: CGFloat) {
-        let available = size.width - hPad * 2
-        let columns = max(1, min(counts.count, Int((available + gap) / (300 + gap))))
-        let widthFit = (available - gap * CGFloat(columns - 1)) / CGFloat(columns)
-        let tallest = CGFloat(min(max(counts.max() ?? 1, 1), 3))
-        let usable = size.height - 200 - 14 * (tallest - 1)       // header, column titles, spacing
-        let heightFit = (usable / tallest - 64) / 0.56             // minus a card's footer
-        let cardWidth = max(300, min(720, widthFit, heightFit)).rounded(.down)
-        let contentWidth = min(available, cardWidth * CGFloat(columns) + gap * CGFloat(columns - 1))
-        return (columns, cardWidth, contentWidth)
+    /// The grid for `count` tiles on a screen of `size`, below the header.
+    static func grid(count: Int, size: CGSize) -> OverviewGrid.Result {
+        OverviewGrid.layout(count: count, width: size.width - hPad * 2, height: size.height - 150)
+    }
+
+    /// The agents column by column as the grid shows them, for the arrow keys.
+    @MainActor
+    static func navigationColumns(monitor: AgentMonitor, order: [String], size: CGSize) -> [[String]] {
+        let agents = ordered(monitor, order: order)
+        let columns = grid(count: agents.count, size: size).columns
+        return OverviewGrid.columns(count: agents.count, columns: columns).map { $0.map { agents[$0].id } }
     }
 
     var body: some View {
-        let sessions = self.sessions
-        let layout = Self.layout(sessions: sessions.map(\.agents.count), in: size)
-        let cardWidth = layout.cardWidth
-        let rows = stride(from: 0, to: sessions.count, by: layout.columns)
-            .map { Array(sessions[$0..<min($0 + layout.columns, sessions.count)]) }
+        let agents = self.agents
+        let grid = Self.grid(count: agents.count, size: size)
+        let rows = stride(from: 0, to: agents.count, by: grid.columns).map { Array(agents[$0..<min($0 + grid.columns, agents.count)]) }
+        let columns = min(grid.columns, max(agents.count, 1))
+        let contentWidth = min(size.width - Self.hPad * 2,
+                               grid.tileWidth * CGFloat(columns) + OverviewGrid.gap * CGFloat(columns - 1))
 
         ZStack(alignment: .top) {
-            Color.black.opacity(0.72)
+            // A dark tint over the panel's frosted glass.
+            Color.black.opacity(0.45)
                 .contentShape(Rectangle())
                 .onTapGesture(perform: onClose)
                 .accessibilityLabel(L("Close", "关闭"))
 
             VStack(alignment: .leading, spacing: 26) {
                 header
-                if sessions.isEmpty {
+                if agents.isEmpty {
                     Text(L("No agent has reported a status yet.", "还没有 agent 上报状态。"))
                         .font(.title3)
                         .foregroundStyle(.secondary)
@@ -316,12 +310,10 @@ struct OverviewView: View {
                     GeometryReader { viewport in
                         ScrollViewReader { scroller in
                         ScrollView(.vertical, showsIndicators: false) {
-                            VStack(alignment: .leading, spacing: 36) {
+                            VStack(alignment: .leading, spacing: OverviewGrid.gap) {
                                 ForEach(rows.indices, id: \.self) { r in
-                                    HStack(alignment: .top, spacing: Self.gap) {
-                                        ForEach(rows[r], id: \.id) { session in
-                                            column(session, width: cardWidth)
-                                        }
+                                    HStack(alignment: .top, spacing: OverviewGrid.gap) {
+                                        ForEach(rows[r]) { agent in tile(agent, width: grid.tileWidth) }
                                     }
                                 }
                             }
@@ -340,7 +332,7 @@ struct OverviewView: View {
                 }
             }
             // As wide as the cards, in the middle of the screen.
-            .frame(width: layout.contentWidth, alignment: .leading)
+            .frame(width: contentWidth, alignment: .leading)
             .padding(.top, 52)
         }
         .frame(width: size.width, height: size.height, alignment: .top)
@@ -388,34 +380,20 @@ struct OverviewView: View {
         }
     }
 
-    private func column(_ session: (id: String, label: String, agents: [Agent]), width: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(session.label.uppercased())
-                    .font(.system(size: 13, weight: .semibold))
-                    .tracking(1)
-                    .foregroundStyle(Color.primary.opacity(0.85))
-                Text(L(session.agents.count == 1 ? "1 agent" : "\(session.agents.count) agents", "\(session.agents.count) 个 agent"))
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-            }
-            ForEach(session.agents) { agent in
-                OverviewCard(
-                    agent: agent,
-                    signal: monitor.signal(for: agent),
-                    screen: feed.screens[agent.blockID],
-                    width: width,
-                    now: monitor.now,
-                    feed: feed,
-                    allowAnswers: monitor.settings.allowAnswers,
-                    layoutVersion: layoutVersion,
-                    selected: selection.agentID == agent.id,
-                    onJump: { onJump(agent) }
-                )
-                .id(agent.id)
-            }
-        }
-        .frame(width: width, alignment: .topLeading)
+    private func tile(_ agent: Agent, width: CGFloat) -> some View {
+        OverviewCard(
+            agent: agent,
+            signal: monitor.signal(for: agent),
+            screen: feed.screens[agent.blockID],
+            width: width,
+            now: monitor.now,
+            feed: feed,
+            allowAnswers: monitor.settings.allowAnswers,
+            layoutVersion: layoutVersion,
+            selected: selection.agentID == agent.id,
+            onJump: { onJump(agent) }
+        )
+        .id(agent.id)
     }
 }
 
@@ -447,47 +425,78 @@ struct OverviewCard: View {
     /// terminal shows its latest lines instead of shrinking to fit.
     static let fontSize: CGFloat = 10
 
+    /// Which session and tab it's in, like a camera's name on a monitor wall.
+    private var location: String {
+        [agent.sessionName, agent.windowIndex.map { "Tab \($0)" }].compactMap { $0 }.joined(separator: " · ")
+    }
+
     var body: some View {
+        let screenHeight = (width * OverviewGrid.aspect).rounded()
         VStack(alignment: .leading, spacing: 0) {
-            Button(action: onJump) {
-                VStack(alignment: .leading, spacing: 0) {
+            ZStack(alignment: .bottom) {
+                Button(action: onJump) {
                     TerminalView(screen: screen, fontSize: Self.fontSize, reflow: true)
-                        .frame(width: width, height: (width * 0.56).rounded())
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 8) {
-                            StatusDot(signal: signal, state: agent.state)
-                            Text(agent.title)
-                                .font(.system(size: 14, weight: .semibold))
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                            Spacer(minLength: 6)
-                            Text(Palette.label(for: agent, signal: signal))
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(signal == .resting ? Color.secondary : Palette.color(signal))
-                        }
-                        Text(AgentText.subtitle(agent, now: now, session: false))
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .padding(.leading, 17)
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
+                        .frame(width: width, height: screenHeight)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .overlay(alignment: .topLeading) {
+                    Text(location)
+                        .font(.system(size: 11, weight: .semibold))
+                        .lineLimit(1)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(Color.black.opacity(0.72)))
+                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.15)))
+                        .padding(8)
+                        .allowsHitTesting(false)
+                }
+                // A waiting agent's answers sit over the bottom of its screen,
+                // where the prompt they repeat is printed, so every tile
+                // stays the same size.
+                if allowAnswers, agent.state == .blocked {
+                    AgentAnswerArea(agent: agent, screen: screen, feed: feed, compact: true, showsQuestion: true,
+                                    activatesApp: false, layoutVersion: layoutVersion)
+                        .id(agent.id)
+                        .padding(10)
+                        .frame(width: width, alignment: .leading)
+                        .background(Color(white: 0.07).opacity(0.95))
+                        .overlay(alignment: .top) {
+                            Rectangle().fill(Palette.color(.needsYou).opacity(0.55)).frame(height: 1)
+                        }
+                }
+            }
+            .frame(width: width, height: screenHeight, alignment: .bottom)
+            .clipped()
+
+            Button(action: onJump) {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 8) {
+                        StatusDot(signal: signal, state: agent.state)
+                        Text(agent.title)
+                            .font(.system(size: 14, weight: .semibold))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        Spacer(minLength: 6)
+                        Text(Palette.label(for: agent, signal: signal))
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(signal == .resting ? Color.secondary : Palette.color(signal))
+                    }
+                    Text(AgentText.subtitle(agent, now: now, session: false, tab: false))
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .padding(.leading, 17)
+                }
+                .padding(.horizontal, 12)
+                .frame(width: width, height: OverviewGrid.footer, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(L("Click to jump to this agent", "点击跳到这个 agent"))
-            .accessibilityLabel(L("Jump to \(agent.title)", "跳到 \(agent.title)"))
-
-            if allowAnswers, agent.state == .blocked {
-                AgentAnswerArea(agent: agent, screen: screen, feed: feed, compact: true, activatesApp: false, layoutVersion: layoutVersion)
-                    .id(agent.id)
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 12)
-            }
         }
-        .frame(width: width, alignment: .leading)
+        .help(L("Click to jump to this agent", "点击跳到这个 agent"))
+        .accessibilityLabel(L("Jump to \(agent.title)", "跳到 \(agent.title)"))
+        .frame(width: width, height: screenHeight + OverviewGrid.footer, alignment: .top)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(white: 0.115)))
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(border, lineWidth: 2))

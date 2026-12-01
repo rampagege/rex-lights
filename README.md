@@ -29,13 +29,13 @@ Each part can be turned off in Settings.
 - **Menu bar icon** <img src="docs/media/menubar.png" width="89" alt="Menu bar icon: 1 needs you, 3 working, 1 just finished, 2 idle" align="absmiddle">: a count per state on a colored pill: needs you (amber), working (blue) and idle (grey). Failed (red) and just finished (green) appear when there are any. A red-rimmed "?" means Rex isn't connected.
 - **Desktop pet**: its mood follows the most urgent state: sleeping, working, hopping with a "!", failed, happy, offline. Click it to jump to the agent that needs you most. Built in are Rexy (the default), Orange Cat, Glimmer, Inko, Beep and Glowblob, and you can [make your own](#custom-pets).
 - **Screen previews**: hover a light to see the agent's terminal; when it asks for approval, its numbered options become buttons.
-- **Overview**: the grid button or ⌥` shows every agent's screen at once.
+- **Overview**: the grid button or ⌥` shows every agent's screen at once, like a wall of camera feeds.
 - **Keyboard**: on a preview with a prompt, 1–9 answer; in the overview, arrows pick a screen, Return jumps, 1–9 answer; ⌥⇧` jumps to the agent that needs you (again for the next one).
 
 <table>
   <tr>
     <td width="50%"><img src="docs/media/preview-en.webp" alt="Hovering a light that needs approval: the agent's screen, and its numbered prompt as buttons"></td>
-    <td width="50%"><img src="docs/media/overview-en.webp" alt="The overview: every agent's screen, one column per session, the failed one first with a red outline"></td>
+    <td width="50%"><img src="docs/media/overview-en.webp" alt="The overview: a wall of equal tiles, each labelled with its session and tab, the one waiting on you first with its answers"></td>
   </tr>
   <tr>
     <td align="center">Hover a light: its screen, and its prompt as buttons</td>
@@ -65,7 +65,7 @@ You need macOS 14 or later and [Rex](https://www.superlogical.com/rex).
 - **Hover the caption or the pet** for a list of agents with their title, session, tab, latest message and how long ago.
 - **Other machines**: agents on the machines Rex is connected to (`rex hosts`, say a Mac mini over Tailscale) show up too, with the machine after the session name ("quiet-sierra · mac-mini"). Previews, answers and jumps go to that machine. A machine that can't be reached just drops its lights for the moment.
 - **The caption** starts hidden. Hover the bar and a › appears after the lights; click it to show the caption, and the ‹ in the same place hides it again (the same switch as Settings → Light Bar → Show Captions).
-- **The grid button** at the right end of the bar, **⌥`**, or **All Agents' Screens…** in the menu opens a full-screen overview: one column per session, the ones that need you first with an amber outline. Esc or ⌥` closes it.
+- **The grid button** at the right end of the bar, **⌥`**, or **All Agents' Screens…** in the menu opens a full-screen overview, like a wall of camera feeds: every agent one tile of the same size, labelled with its session and tab, the ones that need you first (amber outline, answers over the bottom of the tile), then failed ones. The tiles are as big as fit on one screen, over frosted glass. Esc or ⌥` closes it.
 - **Click** a light, a row in the list or a screen to jump to that pane in Rex.
 - **Drag** the bar or pet anywhere; the position is remembered. A bar near the left or right edge of a screen grows inward.
 - **Right-click** the bar or pet, or click the menu bar icon, for quick switches, Mark All as Seen and Settings… (⌘,).

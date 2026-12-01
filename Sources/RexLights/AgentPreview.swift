@@ -24,13 +24,15 @@ extension Agent {
 
 enum AgentText {
     /// "billing · Tab 1 · Claude Code · 2 min ago"
-    static func subtitle(_ agent: Agent, now: Date, session: Bool) -> String {
+    /// - Parameter tab: name the tab when there's no project to name
+    ///   (the overview shows the tab elsewhere).
+    static func subtitle(_ agent: Agent, now: Date, session: Bool, tab: Bool = true) -> String {
         var parts: [String] = []
         if session { parts.append(agent.sessionName) }
         // The project says more than the tab, unless the session is named after it.
         if let project = agent.projectBesidesSession {
             parts.append(project)
-        } else if let index = agent.windowIndex {
+        } else if tab, let index = agent.windowIndex {
             parts.append("Tab \(index)")
         }
         if let app = Palette.appName(agent.app) { parts.append(app) }
@@ -59,6 +61,8 @@ struct AgentAnswerArea: View {
     let feed: ScreenFeed
     /// Small cards: options side by side, shortened.
     var compact = false
+    /// The question above the options; by default only when not compact.
+    var showsQuestion: Bool?
     /// A popover only takes typing once Rex Lights is the active app. The
     /// overview panel takes it without that, leaving your app in front.
     var activatesApp = true
@@ -90,7 +94,7 @@ struct AgentAnswerArea: View {
                 hint(L("The agent isn't the program in front in this terminal, so nothing can be sent from here.",
                        "这个终端前台不是 agent 了，不能从这里发送。"))
             } else if let prompt {
-                if !compact, let question = prompt.question {
+                if showsQuestion ?? !compact, let question = prompt.question {
                     Text(question)
                         .font(.caption)
                         .foregroundStyle(.secondary)
