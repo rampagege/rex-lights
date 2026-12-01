@@ -91,6 +91,8 @@ final class AppSettings {
     var overviewShortcut: OverviewShortcut { didSet { save(overviewShortcut.rawValue, "overviewShortcut") } }
     /// Set when the shortcut couldn't be registered (another app has it).
     var shortcutProblem: String?
+    /// Size of the hover preview, 1 = 900×520 pt of screen.
+    var previewScale: Double { didSet { save(previewScale, "previewScale") } }
     /// Previews offer option buttons and a reply field that type into the agent.
     var allowAnswers: Bool { didSet { save(allowAnswers, "allowAnswers") } }
 
@@ -100,6 +102,7 @@ final class AppSettings {
     static let captionWidthRange: ClosedRange<Double> = 120...480
     static let finishedMinutesRange: ClosedRange<Double> = 1...120
     static let petScaleRange: ClosedRange<Double> = 0.5...2
+    static let previewScaleRange: ClosedRange<Double> = 0.6...1.75
 
     init() {
         language = LanguageChoice(rawValue: defaults.string(forKey: "language") ?? "") ?? .system
@@ -121,6 +124,7 @@ final class AppSettings {
         hoverPreview = defaults.object(forKey: "hoverPreview") as? Bool ?? true
         overviewShortcut = OverviewShortcut(rawValue: defaults.string(forKey: "overviewShortcut") ?? "") ?? .optionGrave
         allowAnswers = defaults.object(forKey: "allowAnswers") as? Bool ?? true
+        previewScale = defaults.object(forKey: "previewScale") as? Double ?? 1
         Lang.choice = language
     }
 

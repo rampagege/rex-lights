@@ -199,14 +199,30 @@ struct OverviewView: View {
 
     private var targets: Set<ScreenTarget> { Set(monitor.agents.map(\.screenTarget)) }
 
+    /// Columns and card size for sessions with these agent counts: as many
+    /// columns as fit (one per session), cards as big as the screen allows,
+    /// so that a column of up to three cards fits its height, between 300
+    /// and 720 pt wide.
+    static func layout(sessions counts: [Int], in size: CGSize) -> (columns: Int, cardWidth: CGFloat, contentWidth: CGFloat) {
+        let available = size.width - hPad * 2
+        let columns = max(1, min(counts.count, Int((available + gap) / (300 + gap))))
+        let widthFit = (available - gap * CGFloat(columns - 1)) / CGFloat(columns)
+        let tallest = CGFloat(min(max(counts.max() ?? 1, 1), 3))
+        let usable = size.height - 200 - 14 * (tallest - 1)       // header, column titles, spacing
+        let heightFit = (usable / tallest - 64) / 0.56             // minus a card's footer
+        let cardWidth = max(300, min(720, widthFit, heightFit)).rounded(.down)
+        let contentWidth = min(available, cardWidth * CGFloat(columns) + gap * CGFloat(columns - 1))
+        return (columns, cardWidth, contentWidth)
+    }
+
     var body: some View {
         let sessions = self.sessions
-        let available = size.width - Self.hPad * 2
-        let columns = max(1, min(sessions.count, Int((available + Self.gap) / (300 + Self.gap))))
-        let cardWidth = min(560, (available - Self.gap * CGFloat(columns - 1)) / CGFloat(columns))
-        let rows = stride(from: 0, to: sessions.count, by: columns).map { Array(sessions[$0..<min($0 + columns, sessions.count)]) }
+        let layout = Self.layout(sessions: sessions.map(\.agents.count), in: size)
+        let cardWidth = layout.cardWidth
+        let rows = stride(from: 0, to: sessions.count, by: layout.columns)
+            .map { Array(sessions[$0..<min($0 + layout.columns, sessions.count)]) }
 
-        ZStack(alignment: .topLeading) {
+        ZStack(alignment: .top) {
             Color.black.opacity(0.72)
                 .contentShape(Rectangle())
                 .onTapGesture(perform: onClose)
@@ -233,10 +249,11 @@ struct OverviewView: View {
                     }
                 }
             }
-            .padding(.horizontal, Self.hPad)
+            // As wide as the cards, in the middle of the screen.
+            .frame(width: layout.contentWidth, alignment: .leading)
             .padding(.top, 52)
         }
-        .frame(width: size.width, height: size.height, alignment: .topLeading)
+        .frame(width: size.width, height: size.height, alignment: .top)
         .environment(\.colorScheme, .dark)
         .watchingScreens(feed, targets)
         .onChange(of: layoutKey) { layoutVersion += 1 }

@@ -264,10 +264,18 @@ struct AgentPreviewCard: View {
     let monitor: AgentMonitor
     let feed: ScreenFeed
     let agentID: String
+    var screenSize = CGSize(width: 1440, height: 900)
     let onJump: (Agent) -> Void
 
-    static let width: CGFloat = 600
-    static let screenHeight: CGFloat = 300
+    /// 900×520 at 100%, scaled in Settings, never more than most of the
+    /// screen (the header and answers need room too).
+    private var width: CGFloat {
+        min(900 * monitor.settings.previewScale, screenSize.width * 0.9).rounded()
+    }
+
+    private var screenHeight: CGFloat {
+        min(520 * monitor.settings.previewScale, screenSize.height * 0.62).rounded()
+    }
 
     var body: some View {
         if let agent = monitor.agents.first(where: { $0.id == agentID }) {
@@ -278,7 +286,7 @@ struct AgentPreviewCard: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .padding(16)
-                .frame(width: Self.width)
+                .frame(width: width)
         }
     }
 
@@ -307,7 +315,7 @@ struct AgentPreviewCard: View {
             .padding(.bottom, 10)
 
             TerminalView(screen: screen, fontSize: 10.5)
-                .frame(width: Self.width, height: Self.screenHeight)
+                .frame(width: width, height: screenHeight)
                 .contentShape(Rectangle())
                 .onTapGesture { onJump(agent) }
                 .help(L("Click to jump to this agent", "点击跳到这个 agent"))
@@ -328,7 +336,7 @@ struct AgentPreviewCard: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
         }
-        .frame(width: Self.width)
+        .frame(width: width)
     }
 }
 

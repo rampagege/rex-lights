@@ -131,6 +131,13 @@ struct SettingsView: View {
 
         Section {
             Toggle(L("Show an agent's screen when hovering its light", "悬停灯珠时显示这个 agent 的画面"), isOn: $settings.hoverPreview)
+            LabeledContent(L("Hover preview size", "悬停画面大小")) {
+                HStack {
+                    Slider(value: rounded($settings.previewScale, to: 0.05), in: AppSettings.previewScaleRange)
+                    Text("\(Int((settings.previewScale * 100).rounded()))%").monospacedDigit().frame(width: 52, alignment: .trailing)
+                }
+            }
+            .disabled(!settings.hoverPreview)
             Picker(L("Shortcut for every agent's screen", "打开所有 agent 画面的快捷键"), selection: $settings.overviewShortcut) {
                 ForEach(OverviewShortcut.allCases) { Text($0.label).tag($0) }
             }

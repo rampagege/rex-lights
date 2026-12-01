@@ -9,6 +9,9 @@ import SwiftUI
 final class PopoverContent {
     /// Set while the pointer rests on a light and previews are on.
     var previewAgentID: String?
+    /// The visible area of the screen the popover opens on; the preview
+    /// card never grows past it.
+    var screenSize = CGSize(width: 1440, height: 900)
 }
 
 /// The popover's root: switches between the list and a preview card.
@@ -22,7 +25,7 @@ struct BarPopoverView: View {
     var body: some View {
         Group {
             if let id = content.previewAgentID, let feed {
-                AgentPreviewCard(monitor: monitor, feed: feed, agentID: id, onJump: onSelect)
+                AgentPreviewCard(monitor: monitor, feed: feed, agentID: id, screenSize: content.screenSize, onJump: onSelect)
             } else {
                 AgentListView(monitor: monitor, onSelect: onSelect)
             }
@@ -108,6 +111,7 @@ final class AgentPopover: NSObject, NSPopoverDelegate {
         anchorRect = rect
         content.previewAgentID = pendingPreviewAgentID
         let screen = window.screen?.visibleFrame ?? .zero
+        if screen.width > 0 { content.screenSize = screen.size }
         // Open toward the larger part of the screen.
         let edge: NSRectEdge = window.frame.midY > screen.midY ? .minY : .maxY
         popover.show(relativeTo: rect(), of: view, preferredEdge: edge)

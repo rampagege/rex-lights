@@ -382,7 +382,8 @@ final class PreviewRenderer: NSObject, NSApplicationDelegate {
         }
 
         if let agent = monitor.mostUrgentAgent ?? monitor.agents.first {
-            let card = AgentPreviewCard(monitor: monitor, feed: feed, agentID: agent.id) { _ in }
+            let visible = NSScreen.main?.visibleFrame.size ?? CGSize(width: 1440, height: 900)
+            let card = AgentPreviewCard(monitor: monitor, feed: feed, agentID: agent.id, screenSize: visible) { _ in }
                 .background(Color(nsColor: NSColor(white: 0.16, alpha: 1)))
                 .environment(\.colorScheme, .dark)
             snapshot(NSHostingView(rootView: card), "preview.png")
@@ -392,6 +393,14 @@ final class PreviewRenderer: NSObject, NSApplicationDelegate {
             .background(Color(nsColor: NSColor(srgbRed: 0.2, green: 0.24, blue: 0.3, alpha: 1))))
         overview.frame = NSRect(origin: .zero, size: size)
         snapshot(overview, "overview.png")
+
+        // And at the size of the main screen, the way it opens there.
+        if let main = NSScreen.main?.frame.size, main != size {
+            let full = NSHostingView(rootView: OverviewView(monitor: monitor, feed: feed, size: main, order: OverviewView.urgencyOrder(monitor), onJump: { _ in }, onClose: {})
+                .background(Color(nsColor: NSColor(srgbRed: 0.2, green: 0.24, blue: 0.3, alpha: 1))))
+            full.frame = NSRect(origin: .zero, size: main)
+            snapshot(full, "overview-main.png")
+        }
     }
 
     /// Each settings tab, side by side, in settings.png.
