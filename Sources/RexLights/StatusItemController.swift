@@ -214,54 +214,61 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     }
 
     /// The menu bar icon is a count, not a list — the bar already shows each
-    /// agent: one colored pill per state with its number on it (waiting,
-    /// failed, running, just finished, idle), only for states that have any.
+    /// agent: one capsule with a colored section per state and its number
+    /// (waiting, failed, running, just finished, idle), only for states that
+    /// have any.
     /// Offline is a red-rimmed "?". A waiting update adds a small dot at the
     /// top right, the usual "something new" mark, much smaller than a pill.
     static func icon(segments: [MenuBarSummary.Segment], offline: Bool, updateAvailable: Bool = false) -> NSImage {
         let font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .bold)
-        // Whole points throughout: on a 1× display a half-point edge blurs and
-        // makes pills look different sizes. One digit makes a 14 × 14 circle.
-        let pillHeight: CGFloat = 14, textPad: CGFloat = 3.5, gap: CGFloat = 3
+        // One capsule split into a section per state. Whole points
+        // throughout: on a 1× display a half-point edge or divider blurs.
+        // A single digit makes a 14 × 14 circle.
+        let height: CGFloat = 14, textPad: CGFloat = 4
         let items: [(text: String, signal: Signal?)] = offline
             ? [("?", nil)]
             : (segments.isEmpty ? [("0", .resting)] : segments.map { ("\($0.count)", $0.signal) })
         let widths = items.map { item in
-            max(pillHeight, ceil((item.text as NSString).size(withAttributes: [.font: font]).width) + textPad * 2)
+            max(items.count == 1 ? height : 13, ceil((item.text as NSString).size(withAttributes: [.font: font]).width) + textPad * 2)
         }
-        let pillsWidth = widths.reduce(0, +) + gap * CGFloat(items.count - 1)
+        let capsuleWidth = widths.reduce(0, +)
         let dot: CGFloat = 6, dotGap: CGFloat = 1
-        let size = NSSize(width: pillsWidth + (updateAvailable ? dotGap + dot : 0), height: 16)
+        let size = NSSize(width: capsuleWidth + (updateAvailable ? dotGap + dot : 0), height: 16)
 
         // Colors resolve inside the handler, against the menu bar's appearance.
         let image = NSImage(size: size, flipped: false) { _ in
+            let outer = NSRect(x: 0, y: (16 - height) / 2, width: capsuleWidth, height: height)
+            NSGraphicsContext.saveGraphicsState()
+            NSBezierPath(roundedRect: outer, xRadius: height / 2, yRadius: height / 2).addClip()
             var x: CGFloat = 0
             for (item, width) in zip(items, widths) {
-                let rect = NSRect(x: x, y: (16 - pillHeight) / 2, width: width, height: pillHeight)
+                let rect = NSRect(x: x, y: outer.minY, width: width, height: height)
                 let (fill, ink) = pillColors(item.signal)
-                if offline {
-                    let rim = NSBezierPath(roundedRect: rect.insetBy(dx: 0.6, dy: 0.6), xRadius: pillHeight / 2 - 0.6, yRadius: pillHeight / 2 - 0.6)
-                    fill.setFill()
-                    rim.fill()
-                    rim.lineWidth = 1.2
-                    NSColor.systemRed.setStroke()
-                    rim.stroke()
-                } else {
-                    fill.setFill()
-                    NSBezierPath(roundedRect: rect, xRadius: pillHeight / 2, yRadius: pillHeight / 2).fill()
+                fill.setFill()
+                rect.fill()
+                if x > 0 {
+                    // A thin darker line between sections.
+                    NSColor(white: 0, alpha: 0.28).setFill()
+                    NSRect(x: x, y: outer.minY, width: 1, height: height).fill()
                 }
                 let text = NSAttributedString(string: item.text, attributes: [.font: font, .foregroundColor: ink])
-                let textWidth = text.size().width
-                // Center the digits' cap height on the pill.
-                let baseline = rect.midY - font.capHeight / 2
-                text.draw(at: NSPoint(x: rect.midX - textWidth / 2, y: baseline + font.descender))
-                x += width + gap
+                // Center the digits' cap height in the section.
+                let center = x > 0 ? rect.midX + 0.5 : rect.midX
+                text.draw(at: NSPoint(x: center - text.size().width / 2, y: rect.midY - font.capHeight / 2 + font.descender))
+                x += width
+            }
+            NSGraphicsContext.restoreGraphicsState()
+            if offline {
+                let rim = NSBezierPath(roundedRect: outer.insetBy(dx: 0.6, dy: 0.6), xRadius: height / 2 - 0.6, yRadius: height / 2 - 0.6)
+                rim.lineWidth = 1.2
+                NSColor.systemRed.setStroke()
+                rim.stroke()
             }
             if updateAvailable {
                 // The menu bar's own text color: reads on any menu bar, and
                 // isn't one of the state colors.
                 NSColor.labelColor.setFill()
-                NSBezierPath(ovalIn: NSRect(x: pillsWidth + dotGap, y: 16 - dot - 1, width: dot, height: dot)).fill()
+                NSBezierPath(ovalIn: NSRect(x: capsuleWidth + dotGap, y: 16 - dot - 1, width: dot, height: dot)).fill()
             }
             return true
         }
@@ -269,13 +276,15 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         return image
     }
 
-    /// Fill and text color for a pill; dark text on the light colors. All
-    /// fills are solid, so every pill's edge reads the same on any menu bar.
+    /// Fill and text color for a section; dark text on the light colors. All
+    /// fills are solid, so the capsule's edge reads the same on any menu bar.
     private static func pillColors(_ signal: Signal?) -> (fill: NSColor, ink: NSColor) {
         let dark = NSColor(white: 0.08, alpha: 0.9)
         switch signal {
         case .needsYou?: return (Palette.nsColor(.needsYou), dark)
-        case .finished?: return (Palette.nsColor(.finished), dark)
+        // A deeper green than the bar's, so white digits read as well as on
+        // the blue (about 2.8:1 each).
+        case .finished?: return (NSColor(srgbRed: 0.13, green: 0.70, blue: 0.29, alpha: 1), .white)
         case .working?: return (Palette.nsColor(.working), .white)
         case .failed?: return (Palette.nsColor(.failed), .white)
         case .resting?, nil: return (.systemGray, .white)
