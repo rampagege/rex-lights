@@ -1,15 +1,14 @@
 # Rex Lights
 
+[English](README.md) · **简体中文**
+
 macOS 悬浮长条灯 + 桌面宠物 + 菜单栏图标，实时显示 [Rex](https://www.superlogical.com/rex) 里每个 agent 的工作状态。
 
-界面默认跟随系统（中文系统显示中文，其他显示英文），也可以在 设置 → 通用 → 语言 里切换，立即生效；MCP 也跟着这个设置。
-文案都在代码里成对写（`L("English", "中文")`），测试时可用 `REXLIGHTS_LANG=en|zh` 强制语言。
+<p align="center">
+  <img src="docs/media/bar-zh.webp" width="720" alt="灯条和小恐龙 Rexy：几个 agent 在工作，一个等你授权，一个完成，一个出错">
+</p>
 
-```
-╭────────────────────────────────────╮
-│ ▬ ▬ ▬ ▬ ▬ │ ▬ │ ▬                  │   一颗灯 = 一个 agent，竖线分隔不同 session
-╰────────────────────────────────────╯
-```
+一颗灯 = 一个 agent，竖线分隔不同 session，颜色就是状态：
 
 | 灯 | 含义 |
 | --- | --- |
@@ -19,13 +18,29 @@ macOS 悬浮长条灯 + 桌面宠物 + 菜单栏图标，实时显示 [Rex](http
 | 🟢 绿色常亮 | 刚完成（`done`，30 分钟内且没看过） |
 | ⚪ 暗灰 | 空闲，或已经看过的结果（「全部标为已看」会显示还有几个没看） |
 
+## 安装与更新
+
+需要 macOS 14 以上，并先装好 [Rex](https://www.superlogical.com/rex)。
+
+从 [Releases](https://github.com/rampagege/rex-lights/releases) 下载 `RexLights-<版本>.zip`，解压后把 `Rex Lights.app` 拖进「应用程序」。
+app 用的是自签名证书（没有 Apple 公证），第一次打开会被拦下：点「完成」，到 **系统设置 → 隐私与安全性**，往下拉点「仍要打开」，输密码确认；之后就不再问。（macOS 15 起「右键 → 打开」已经绕不过去了。）
+也可以在终端里去掉隔离标记再打开：`xattr -dr com.apple.quarantine "/Applications/Rex Lights.app"`。
+
+之后的版本 app 会自己检查（设置 → 通用 → 更新，默认开）。有新版时菜单最上面出现「更新到 … 并重启…」，设置 → 通用 里能看到更新说明。下载的安装包要通过发布密钥的签名校验、是 Rex Lights 本身、版本号对得上、代码签名有效，才会在退出后替换并重新打开。
+
 ## 三种形态（都可在设置里单独开关）
 
 - **灯条**：一颗灯一个 agent。可调整体大小（75%–200%，含字幕文字）、灯珠宽度范围（agent 多时自动变窄）和高度（越高灯条越粗），会话分隔符可开关
 - **字幕**：灯条右侧滚动显示最要紧 agent 的状态、标题和最新消息；有人等你时只轮播等你的那些
-- **菜单栏图标**：按状态计数——彩色底上写数量：等你（琥珀）、运行中（蓝）、闲置（灰），出错（红）和刚完成（绿）有才出现；断线时显示红框「?」
+- **菜单栏图标** <img src="docs/media/menubar.png" width="89" alt="菜单栏图标：1 个等你、3 个工作中、1 个刚完成、2 个闲置" align="absmiddle">：按状态计数——彩色底上写数量：等你（琥珀）、运行中（蓝）、闲置（灰），出错（红）和刚完成（绿）有才出现；断线时显示红框「?」
 - **桌面宠物**：表情跟着最要紧的状态变——睡觉 / 干活 / 跳着喊 ! / 出错 / 开心 / 离线；点它直接跳到最需要你的 agent。
   内置「小恐龙 Rexy」（默认）、「橘猫」、「萤火虫 Glimmer」、「小章鱼 Inko」、「小机器人 Beep」和「灯团」，也可以自己做（见下文）
+
+<p align="center">
+  <img src="docs/media/pets.webp" width="900" alt="内置宠物干活的样子：小恐龙、橘猫、萤火虫、小章鱼、小机器人、灯团">
+</p>
+
+界面默认跟随系统（中文系统显示中文，其他显示英文），也可以在 设置 → 通用 → 语言 里切换，立即生效；MCP 也跟着这个设置。
 
 ## 用法
 
@@ -89,15 +104,6 @@ claude mcp add --scope user rex-lights -- "/path/to/Rex Lights.app/Contents/MacO
 > 跳到**其他 session** 需要在 Rex 设置 → General 打开 **Remote Control**。
 > 不开的话只能聚焦 pane、把 Rex 调到前台，列表底部会有提示。
 
-## 安装与更新
-
-从 [Releases](https://github.com/rampagege/rex-lights/releases) 下载 `RexLights-<版本>.zip`，解压后把 `Rex Lights.app` 拖进「应用程序」。
-app 用的是自签名证书（没有 Apple 公证），第一次打开会被拦下：点「完成」，到 **系统设置 → 隐私与安全性**，往下拉点「仍要打开」，输密码确认；之后就不再问。（macOS 15 起「右键 → 打开」已经绕不过去了。）
-也可以在终端里去掉隔离标记再打开：`xattr -dr com.apple.quarantine "/Applications/Rex Lights.app"`。
-需要先装好 [Rex](https://www.superlogical.com/rex)。
-
-之后的版本 app 会自己检查（设置 → 通用 → 更新，默认开）：下载的安装包要通过发布密钥的签名校验、是 Rex Lights 本身、版本号对得上、代码签名有效，才会在退出后替换并重新打开。
-
 ## 构建
 
 需要 Xcode（Swift 6）和 macOS 14+。
@@ -107,6 +113,7 @@ scripts/build-app.sh            # 生成 build/Rex Lights.app
 scripts/build-app.sh --install  # 复制到 ~/Applications 并启动
 swift test                      # 单元测试
 scripts/mcp-smoke.py            # MCP 冒烟测试（临时宠物文件夹、英文模式，不动你的宠物）
+scripts/readme-media.sh         # 重新录制 README 里的动图和图片
 ```
 
 发布（维护者）：改 `VERSION`，写 `docs/releases/<版本>.md`，提交，然后 `scripts/release.sh`。
@@ -141,13 +148,18 @@ defaults write dev.rexlights.RexLights rexPath /path/to/rex
 ## 代码结构
 
 ```
-Sources/RexLightsCore/   纯逻辑，有测试：事件/快照解析、状态模型、灯色策略、终端画面 HTML 解析、确认框识别、宠物包格式与存储、内置宠物（OriginalPets.swift、SampleCat.swift）
+Sources/RexLightsCore/   纯逻辑，有测试：事件/快照解析、状态模型、灯色策略、终端画面 HTML 解析、确认框识别、宠物包格式与存储、内置宠物（OriginalPets.swift、SampleCat.swift）、演示脚本（DemoScript.swift）
 Sources/RexLights/       App：CLI 封装、AgentMonitor、灯条 + 字幕（CALayer）、宠物（CALayer，含皮肤与热加载）、MCP server、悬停列表、画面预览与总览、设置（SwiftUI）、菜单栏
-scripts/build-app.sh     打包 .app（ad-hoc 签名，LSUIElement 无 Dock 图标）
+scripts/                 打包、发布、MCP 冒烟测试、录制 README 图片
 ```
+
+文案都在代码里成对写（`L("English", "中文")`），测试时可用 `REXLIGHTS_LANG=en|zh` 强制语言。
 
 调试用：
 - `.build/debug/RexLights --render-preview DIR` 把详情列表、灯条、各宠物的各表情、设置页、悬停画面卡片（preview.png）和总览（overview.png）渲染成 PNG
+- `RexLights --demo`：不连 Rex，显示虚构的 agent（`DemoScript.swift`），录屏用；`--demo-hold N` 停在脚本第 N 秒。`scripts/readme-media.sh` 就是用它在 Retina 屏上录 README 的图，录完把你的设置原样放回
+- `RexLights --install-update`：启动后立刻安装最新版，和菜单里点更新一样（测更新流程用）
+- `RexLights check-update`：下载并校验最新版，不安装
 - `RexLights screen-dump SESSION BLOCK`：打印预览读到的画面和识别出的确认框
 - `RexLights answer SESSION BLOCK choose N | reply TEXT`：走和按钮一样的检查去回答，测试用
 

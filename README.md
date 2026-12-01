@@ -1,0 +1,166 @@
+# Rex Lights
+
+**English** · [简体中文](README.zh-CN.md)
+
+A floating light bar, desktop pet and menu bar icon for macOS that show what every agent in [Rex](https://www.superlogical.com/rex) is doing, live.
+
+<p align="center">
+  <img src="docs/media/bar-en.webp" width="720" alt="The light bar and Rexy the pet: agents working, one asking for approval, one finishing, one failing">
+</p>
+
+One light per agent, and its color is the agent's state:
+
+| Light | Means |
+| --- | --- |
+| 🟠 Amber, blinking | **Needs you**: approval, an answer or a login (`blocked`) |
+| 🔴 Red, breathing | Failed (`error`, in the last 2 hours and not seen yet) |
+| 🔵 Blue, flowing | Working (`working`; shows a progress bar when the agent reports one) |
+| 🟢 Green, steady | Just finished (`done`, in the last 30 minutes and not seen yet) |
+| ⚪ Dim grey | Idle, or a result you've already seen ("Mark All as Seen" shows how many are left) |
+
+## Install
+
+You need macOS 14 or later and [Rex](https://www.superlogical.com/rex).
+
+1. Download `RexLights-<version>.zip` from [Releases](https://github.com/rampagege/rex-lights/releases), unzip it and drag `Rex Lights.app` into Applications.
+2. The app has a self-signed certificate (it isn't notarized by Apple), so macOS stops the first launch. Click **Done**, open **System Settings → Privacy & Security**, scroll down, click **Open Anyway** and enter your password. It won't ask again.
+   Since macOS 15, Control-click → Open no longer gets past this. You can also clear the quarantine flag in Terminal first: `xattr -dr com.apple.quarantine "/Applications/Rex Lights.app"`.
+
+**Updates.** The app checks GitHub Releases by itself (Settings → General → Updates, on by default). When a new version is out, **Update to … and Relaunch** appears at the top of its menu, and Settings → General shows the release notes. An update is installed only if it carries a valid signature from the release key, is Rex Lights itself at the advertised version and passes the code signature check; the app then swaps itself out and opens again.
+
+## What you get
+
+Each part can be turned off in Settings.
+
+- **Light bar**: one light per agent, with a divider between sessions. You can change its overall size (75–200%, text included), how long the lights are (they get shorter when there are many agents) and how thick.
+- **Caption**: to the right of the lights it scrolls the most urgent agent's state, title and latest message. When anyone needs you, it cycles through just those.
+- **Menu bar icon** <img src="docs/media/menubar.png" width="89" alt="Menu bar icon: 1 needs you, 3 working, 1 just finished, 2 idle" align="absmiddle">: a count per state on a colored pill: needs you (amber), working (blue) and idle (grey). Failed (red) and just finished (green) appear when there are any. A red-rimmed "?" means Rex isn't connected.
+- **Desktop pet**: its mood follows the most urgent state: sleeping, working, hopping with a "!", failed, happy, offline. Click it to jump to the agent that needs you most. Built in are Rexy (the default), Orange Cat, Glimmer, Inko, Beep and Glowblob, and you can [make your own](#custom-pets).
+
+<p align="center">
+  <img src="docs/media/pets.webp" width="900" alt="The built-in pets at work: Rexy, Orange Cat, Glimmer, Inko, Beep and Glowblob">
+</p>
+
+The app follows the system language: Chinese on a Chinese system, English otherwise. Settings → General → Language switches it right away, and the MCP server follows the same setting.
+
+## Using it
+
+- **Hover a light** to see that agent's screen live (the bottom of its terminal) without switching to it.
+- **Hover the caption or the pet** for a list of agents with their title, session, tab, latest message and how long ago.
+- **Other machines**: agents on the machines Rex is connected to (`rex hosts`, say a Mac mini over Tailscale) show up too, with the machine after the session name ("quiet-sierra · mac-mini"). Previews, answers and jumps go to that machine. A machine that can't be reached just drops its lights for the moment.
+- **The caption** starts hidden. Hover the bar and a › appears after the lights; click it to show the caption, and the ‹ in the same place hides it again (the same switch as Settings → Light Bar → Show Captions).
+- **The grid button** at the right end of the bar, **⌥`**, or **All Agents' Screens…** in the menu opens a full-screen overview: one column per session, the ones that need you first with an amber outline. Esc or ⌥` closes it.
+- **Click** a light, a row in the list or a screen to jump to that pane in Rex.
+- **Drag** the bar or pet anywhere; the position is remembered. A bar near the left or right edge of a screen grows inward.
+- **Right-click** the bar or pet, or click the menu bar icon, for quick switches, Mark All as Seen and Settings… (⌘,).
+
+**Answering from a preview** (Settings → Screen Previews; can be turned off):
+- When an agent is waiting for you (`blocked`), the numbered options at the bottom of its screen (Claude Code's "Do you want to proceed? ❯ 1. Yes …", Codex's approval box) become buttons. Click one to choose it.
+- With no options there's a reply box instead; Return sends the line to the agent.
+- Safety: only a numbered list with a cursor (❯ or ›) right at the bottom of the screen counts. The screen is read again before anything is sent, and nothing is sent if the prompt changed. The cursor is moved with the arrow keys and checked once more to be on the option you clicked before Return is pressed.
+- Screens are read once a second, only while a preview is open, and kept in memory only, never on disk.
+
+**What counts as seen** (a green or red light turns grey):
+- You switch to its tab or session in Rex (Rex reports a `size_changed` event when it shows the terminal).
+- It finishes in the tab you're looking at, with Rex in front.
+- You click its light or list row, or choose Mark All as Seen.
+- "Green light lasts" runs out (30 minutes by default).
+
+> Jumping to **another session** needs **Remote Control** turned on in Rex → Settings → General. Without it Rex Lights can only focus the pane and bring Rex to the front; the list shows a hint.
+
+## Custom pets
+
+A pet is a folder, `~/Library/Application Support/Rex Lights/pets/<name>/`, holding `pet.json` and images (SVG, PNG, GIF or JPG). Change a file and the pet updates at once; the format is described in `README.md` in the same folder.
+
+The built-in pets make good templates. Their files are next to it in `built-in pets/<id>/` (`rexy`, `orange-cat`, `glimmer`, `inko`, `beep`; read-only, rewritten from the app's copy at every launch): copy one, give it a new name and it's yours. Or have Claude read one with the MCP tool `pet_get` and draw from it. Pick a pet and its size in Settings → Pet.
+
+```json
+{ "size": 80, "moods": {
+    "sleeping": { "frames": ["sleeping-1.svg", "sleeping-2.svg"], "fps": 1.5 },
+    "needsYou": { "frames": ["alert.svg"], "motion": "hop" },
+    "working": "working.gif" } }
+```
+
+There are six moods: `sleeping`, `working`, `needsYou`, `failed`, `happy` and `offline`. A mood you don't draw borrows `sleeping`. The app adds whole-body motion on top (breathe, bob, hop, shake, bounce), so even a single still image moves.
+
+### Have Claude draw one over MCP
+
+The app includes a stdio MCP server (Settings has **Copy MCP Install Command**):
+
+```sh
+claude mcp add --scope user rex-lights -- "/Applications/Rex Lights.app/Contents/MacOS/RexLights" mcp
+```
+
+Then just ask: "draw me a shiba inu as my desktop pet". The tools:
+
+| Tool | Does |
+| --- | --- |
+| `pet_list` | Lists the pets and which one is in use |
+| `pet_get` | Reads a pet's `pet.json` and files (optionally the SVG sources) |
+| `pet_save` | Checks and saves a pet atomically, moves the old version to `_Archive/`, switches to it by default and returns a preview of all six moods |
+| `pet_use` | Switches pets |
+| `pet_preview` | Renders a preview (each mood on a light and a dark background) |
+
+Without MCP: `RexLights pet-preview NAME out.png` renders a preview, and `REXLIGHTS_PETS_DIR` points the app at another pets folder (for tests).
+
+## Building
+
+You need Xcode (Swift 6) and macOS 14 or later.
+
+```sh
+scripts/build-app.sh            # builds build/Rex Lights.app
+scripts/build-app.sh --install  # also copies it to ~/Applications and opens it
+swift test                      # unit tests
+scripts/mcp-smoke.py            # MCP smoke test (temporary pets folder, English; leaves your pets alone)
+scripts/readme-media.sh         # records the pictures in this README again
+```
+
+**Releasing** (maintainers): bump `VERSION`, write `docs/releases/<version>.md`, commit, then run `scripts/release.sh`. It runs the tests, builds with the self-signed "Rex Lights release" identity (`scripts/make-signing-identity.sh`, once per Mac), checks that the binary holds no local paths, signs the zip with `~/.config/rex-lights-release/update.key`, tags, pushes and uploads to GitHub Releases. The key isn't in the repository; if it's lost, everyone has to reinstall by hand to get updates again.
+
+## How it works
+
+Rex implements the [Program Status Protocol (OSC 7501)](https://www.superlogical.com/rex/docs/build/program-status), which Claude Code, Codex and other programs use to report `idle / working / blocked / done / error`.
+
+- At launch a Lua script (`rex do -`) reads the status records of every session, tab and terminal in one go.
+- After that, `rex events --all --json` streams `program_status_changed / removed` and other events.
+- Screen previews: another Lua script calls each terminal's `format` method for HTML (what `rex capture --format=html` does) and keeps only the last lines. Answers go through `rex send` / `rex send-key`.
+- Every 20 seconds it reads a fresh snapshot to be safe. If the server goes away it reconnects (it never starts the server for you).
+- All light animations run on Core Animation; when nothing changes, CPU use is about 0%.
+
+Any program can light a light:
+
+```sh
+printf '\e]7501;state=working:app=my-script:msg=%s\e\\' "$(printf 'Syncing' | base64)"
+```
+
+If `rex` isn't found, set its path:
+
+```sh
+defaults write dev.rexlights.RexLights rexPath /path/to/rex
+```
+
+## Code layout
+
+```
+Sources/RexLightsCore/   Logic, with tests: event and snapshot parsing, the state model, light colors, terminal
+                         screen HTML parsing, prompt detection, the pet pack format and store, built-in pets,
+                         the demo script
+Sources/RexLights/       The app: rex CLI wrapper, AgentMonitor, light bar and caption (CALayer), pet (CALayer,
+                         skins and hot reload), MCP server, hover list, screen previews and overview,
+                         Settings (SwiftUI), menu bar
+scripts/                 Building, releasing, the MCP smoke test, recording the README's pictures
+```
+
+Text is written in pairs in the code (`L("English", "中文")`); `REXLIGHTS_LANG=en|zh` forces a language for tests.
+
+Debugging aids:
+- `RexLights --render-preview DIR` renders the detail list, light bar, every pet's moods, Settings, a hover preview card (preview.png) and the overview (overview.png) to PNG files.
+- `RexLights --demo` shows made-up agents (`DemoScript.swift`) instead of connecting to Rex; `--demo-hold N` stays at second N of the script. `scripts/readme-media.sh` uses it to record this README's pictures on a Retina screen, and puts your settings back afterwards.
+- `RexLights --install-update` installs the latest release at launch, as the menu item does (for testing the updater).
+- `RexLights check-update` downloads and verifies the latest release without installing it.
+- `RexLights screen-dump SESSION BLOCK` prints the screen as the previews read it and the prompt found on it.
+- `RexLights answer SESSION BLOCK choose N | reply TEXT` answers through the same checks as the buttons, for testing.
+
+## License
+
+[MIT](LICENSE)
