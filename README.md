@@ -2,7 +2,7 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-A floating light bar, desktop pet and menu bar icon for macOS that show what every agent in [Rex](https://www.superlogical.com/rex) is doing, live.
+**See what your AI coding agents are doing without switching windows.** A floating light bar, menu bar icon and desktop pet for macOS that show, live, which agents in [Rex](https://www.superlogical.com/rex) (Claude Code, Codex or any program that reports its status) are working, waiting for your approval, finished or failed. Hover a light to see that agent's terminal and answer its prompt right there.
 
 > An unofficial companion app: not made by or affiliated with Superlogical, the makers of Rex.
 
@@ -20,6 +20,34 @@ One light per agent, and its color is the agent's state:
 | 🟢 Green, steady | Just finished (`done`, in the last 30 minutes and not seen yet) |
 | ⚪ Dim grey | Idle, or a result you've already seen ("Mark All as Seen" shows how many are left) |
 
+## What you get
+
+Each part can be turned off in Settings.
+
+- **Light bar**: one light per agent, with a divider between sessions. You can change its overall size (75–200%, text included), how long the lights are (they get shorter when there are many agents) and how thick.
+- **Caption**: to the right of the lights it scrolls the most urgent agent's state, title and latest message. When anyone needs you, it cycles through just those.
+- **Menu bar icon** <img src="docs/media/menubar.png" width="89" alt="Menu bar icon: 1 needs you, 3 working, 1 just finished, 2 idle" align="absmiddle">: a count per state on a colored pill: needs you (amber), working (blue) and idle (grey). Failed (red) and just finished (green) appear when there are any. A red-rimmed "?" means Rex isn't connected.
+- **Desktop pet**: its mood follows the most urgent state: sleeping, working, hopping with a "!", failed, happy, offline. Click it to jump to the agent that needs you most. Built in are Rexy (the default), Orange Cat, Glimmer, Inko, Beep and Glowblob, and you can [make your own](#custom-pets).
+- **Screen previews**: hover a light to see the agent's terminal; when it asks for approval, its numbered options become buttons.
+- **Overview**: the grid button or ⌥` shows every agent's screen at once.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/media/preview-en.webp" alt="Hovering a light that needs approval: the agent's screen, and its numbered prompt as buttons"></td>
+    <td width="50%"><img src="docs/media/overview-en.webp" alt="The overview: every agent's screen, one column per session, the failed one first with a red outline"></td>
+  </tr>
+  <tr>
+    <td align="center">Hover a light: its screen, and its prompt as buttons</td>
+    <td align="center">The overview: every agent's screen at once</td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="docs/media/pets.webp" width="900" alt="The built-in pets at work: Rexy, Orange Cat, Glimmer, Inko, Beep and Glowblob">
+</p>
+
+The app follows the system language: Chinese on a Chinese system, English otherwise. Settings → General → Language switches it right away, and the MCP server follows the same setting.
+
 ## Install
 
 You need macOS 14 or later and [Rex](https://www.superlogical.com/rex).
@@ -29,21 +57,6 @@ You need macOS 14 or later and [Rex](https://www.superlogical.com/rex).
    Since macOS 15, Control-click → Open no longer gets past this. You can also clear the quarantine flag in Terminal first: `xattr -dr com.apple.quarantine "/Applications/Rex Lights.app"`.
 
 **Updates.** The app checks GitHub Releases by itself (Settings → General → Updates, on by default). When a new version is out, **Update to … and Relaunch** appears at the top of its menu, and Settings → General shows the release notes. An update is installed only if it carries a valid signature from the release key, is Rex Lights itself at the advertised version and passes the code signature check; the app then swaps itself out and opens again.
-
-## What you get
-
-Each part can be turned off in Settings.
-
-- **Light bar**: one light per agent, with a divider between sessions. You can change its overall size (75–200%, text included), how long the lights are (they get shorter when there are many agents) and how thick.
-- **Caption**: to the right of the lights it scrolls the most urgent agent's state, title and latest message. When anyone needs you, it cycles through just those.
-- **Menu bar icon** <img src="docs/media/menubar.png" width="89" alt="Menu bar icon: 1 needs you, 3 working, 1 just finished, 2 idle" align="absmiddle">: a count per state on a colored pill: needs you (amber), working (blue) and idle (grey). Failed (red) and just finished (green) appear when there are any. A red-rimmed "?" means Rex isn't connected.
-- **Desktop pet**: its mood follows the most urgent state: sleeping, working, hopping with a "!", failed, happy, offline. Click it to jump to the agent that needs you most. Built in are Rexy (the default), Orange Cat, Glimmer, Inko, Beep and Glowblob, and you can [make your own](#custom-pets).
-
-<p align="center">
-  <img src="docs/media/pets.webp" width="900" alt="The built-in pets at work: Rexy, Orange Cat, Glimmer, Inko, Beep and Glowblob">
-</p>
-
-The app follows the system language: Chinese on a Chinese system, English otherwise. Settings → General → Language switches it right away, and the MCP server follows the same setting.
 
 ## Using it
 
@@ -56,15 +69,7 @@ The app follows the system language: Chinese on a Chinese system, English otherw
 - **Drag** the bar or pet anywhere; the position is remembered. A bar near the left or right edge of a screen grows inward.
 - **Right-click** the bar or pet, or click the menu bar icon, for quick switches, Mark All as Seen and Settings… (⌘,).
 
-<p align="center">
-  <img src="docs/media/overview-en.webp" width="880" alt="The overview: every agent's screen, one column per session, the failed one first with a red outline">
-</p>
-
 **Answering from a preview** (Settings → Screen Previews; can be turned off):
-
-<p align="center">
-  <img src="docs/media/preview-en.webp" width="620" alt="Hovering a light that needs approval: the agent's screen, and its numbered prompt as buttons">
-</p>
 
 - When an agent is waiting for you (`blocked`), the numbered options at the bottom of its screen (Claude Code's "Do you want to proceed? ❯ 1. Yes …", Codex's approval box) become buttons. Click one to choose it.
 - With no options there's a reply box instead; Return sends the line to the agent.
