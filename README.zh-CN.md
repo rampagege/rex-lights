@@ -4,6 +4,8 @@
 
 macOS 悬浮长条灯 + 桌面宠物 + 菜单栏图标，实时显示 [Rex](https://www.superlogical.com/rex) 里每个 agent 的工作状态。
 
+> 非官方的配套工具，不是 Rex 的开发商 Superlogical 做的，与其无关。
+
 <p align="center">
   <img src="docs/media/bar-zh.webp" width="720" alt="灯条和小恐龙 Rexy：几个 agent 在工作，一个等你授权，一个完成，一个出错">
 </p>

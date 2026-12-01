@@ -4,6 +4,8 @@
 
 A floating light bar, desktop pet and menu bar icon for macOS that show what every agent in [Rex](https://www.superlogical.com/rex) is doing, live.
 
+> An unofficial companion app: not made by or affiliated with Superlogical, the makers of Rex.
+
 <p align="center">
   <img src="docs/media/bar-en.webp" width="720" alt="The light bar and Rexy the pet: agents working, one asking for approval, one finishing, one failing">
 </p>
