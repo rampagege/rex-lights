@@ -2,9 +2,10 @@ import AppKit
 import QuartzCore
 import RexLightsCore
 
-/// The capsule with one light per agent and an optional caption. Click a light
-/// to jump to the agent, drag anywhere to move the bar, right-click for settings.
-final class LightBarView: NSView {
+/// The capsule with one light per agent, an optional caption and an optional
+/// button that opens every agent's screen. Click a light to jump to the
+/// agent, drag anywhere to move the bar, right-click for settings.
+final class LightBarView: NSView, NSViewToolTipOwner {
     struct Item {
         var agent: Agent
         var signal: Signal
@@ -14,6 +15,8 @@ final class LightBarView: NSView {
     enum HoverTarget: Equatable {
         case light(agentID: String)
         case caption
+        /// The overview button.
+        case overviewButton
         /// Padding and gaps: keeps whatever was shown, so moving from a light
         /// down to its preview doesn't switch the preview away.
         case none
@@ -21,6 +24,9 @@ final class LightBarView: NSView {
 
     var onSelect: ((Agent) -> Void)?
     var onClickBackground: (() -> Void)?
+    var onOverview: (() -> Void)?
+    /// The overview button's tooltip.
+    var overviewHint = ""
     var onHover: ((Bool) -> Void)?
     var onHoverTarget: ((HoverTarget) -> Void)?
     var menuProvider: (() -> NSMenu)?
@@ -36,6 +42,11 @@ final class LightBarView: NSView {
     private var hitAreas: [(rect: NSRect, agent: Agent)] = []
     private var captionMinX: CGFloat?
     private var hoverTarget: HoverTarget = .none
+    private let buttonDivider = CALayer()
+    private let buttonBack = CALayer()
+    private let buttonIcon = CAShapeLayer()
+    /// Where a click opens the overview: from the divider to the capsule's end.
+    private var buttonHitRect: NSRect?
 
     private var mouseDownPoint: NSPoint?
     private var didDrag = false
@@ -67,6 +78,14 @@ final class LightBarView: NSView {
         placeholder.apply(signal: .resting, state: .idle, progress: nil)
         ledHost.layer?.addSublayer(placeholder)
         ledHost.layer?.addSublayer(caption)
+
+        buttonDivider.backgroundColor = NSColor(white: 1, alpha: 0.18).cgColor
+        buttonIcon.fillColor = NSColor.white.cgColor
+        for layer in [buttonDivider, buttonBack, buttonIcon] {
+            layer.isHidden = true
+            ledHost.layer?.addSublayer(layer)
+        }
+        applyButtonHighlight(animated: false)
     }
 
     required init?(coder: NSCoder) {
@@ -97,6 +116,8 @@ final class LightBarView: NSView {
         let m = layout.metrics
         var width = m.hPad * 2 + lightsWidth(for: items, layout: layout)
         if layout.caption { width += m.captionGap + layout.captionWidth * layout.scale }
+        // The button takes the right padding's place.
+        if layout.overviewButton { width += m.buttonGap + m.buttonSize + m.buttonInset - m.hPad }
         return max(width, m.capsuleHeight + 10 * layout.scale)
     }
 
@@ -207,7 +228,77 @@ final class LightBarView: NSView {
             caption.show(captionText)
         }
 
+        layoutButton(in: capsule, layout: layout)
         hitAreas = newHitAreas
+    }
+
+    // MARK: Overview button
+
+    var pointerOnButton: Bool { hoverTarget == .overviewButton }
+
+    private func layoutButton(in capsule: NSRect, layout: BarLayout) {
+        let m = layout.metrics
+        let shown = layout.overviewButton
+        for layer in [buttonDivider, buttonBack, buttonIcon] { layer.isHidden = !shown }
+        removeAllToolTips()
+        guard shown else {
+            buttonHitRect = nil
+            return
+        }
+        let size = m.buttonSize
+        let circle = NSRect(x: capsule.maxX - m.buttonInset - size, y: capsule.midY - size / 2, width: size, height: size)
+        let dividerX = (circle.minX - m.buttonGap / 2).rounded()
+        let dividerHeight = (m.capsuleHeight * 0.55).rounded()
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        buttonDivider.frame = NSRect(x: dividerX - 0.5, y: capsule.midY - dividerHeight / 2, width: 1, height: dividerHeight)
+        buttonBack.frame = circle
+        buttonBack.cornerRadius = size / 2
+        buttonIcon.frame = circle
+        buttonIcon.path = Self.gridPath(side: (size * 0.62).rounded(), in: CGRect(origin: .zero, size: circle.size))
+        let scale = window?.backingScaleFactor ?? 2
+        [buttonDivider, buttonBack, buttonIcon].forEach { $0.contentsScale = scale }
+        CATransaction.commit()
+
+        let hit = NSRect(x: dividerX, y: capsule.minY, width: capsule.maxX - dividerX, height: capsule.height)
+        buttonHitRect = hit
+        addToolTip(hit, owner: self, userData: nil)
+    }
+
+    /// Four rounded squares, two by two, centred in `bounds`.
+    private static func gridPath(side: CGFloat, in bounds: CGRect) -> CGPath {
+        let gap = max(1, (side * 0.2).rounded())
+        let cell = (side - gap) / 2
+        let origin = CGPoint(x: bounds.midX - side / 2, y: bounds.midY - side / 2)
+        let path = CGMutablePath()
+        for row in 0..<2 {
+            for column in 0..<2 {
+                let rect = CGRect(
+                    x: origin.x + CGFloat(column) * (cell + gap),
+                    y: origin.y + CGFloat(row) * (cell + gap),
+                    width: cell, height: cell
+                )
+                path.addRoundedRect(in: rect, cornerWidth: cell * 0.28, cornerHeight: cell * 0.28)
+            }
+        }
+        return path
+    }
+
+    /// Dim until the pointer is on it, like a control that stays out of the
+    /// lights' way.
+    private func applyButtonHighlight(animated: Bool) {
+        let on = hoverTarget == .overviewButton
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(animated ? 0.12 : 0)
+        CATransaction.setDisableActions(!animated)
+        buttonIcon.opacity = on ? 1 : 0.5
+        buttonBack.backgroundColor = NSColor(white: 1, alpha: on ? 0.18 : 0).cgColor
+        CATransaction.commit()
+    }
+
+    func view(_ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint, userData data: UnsafeMutableRawPointer?) -> String {
+        overviewHint
     }
 
     // MARK: Mouse
@@ -232,6 +323,7 @@ final class LightBarView: NSView {
 
     override func mouseExited(with event: NSEvent) {
         hoverTarget = .none
+        applyButtonHighlight(animated: true)
         onHover?(false)
     }
 
@@ -240,7 +332,9 @@ final class LightBarView: NSView {
     private func updateHoverTarget(_ event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         let target: HoverTarget
-        if let hit = hitAreas.first(where: { $0.rect.contains(point) }) {
+        if let buttonHitRect, buttonHitRect.contains(point) {
+            target = .overviewButton
+        } else if let hit = hitAreas.first(where: { $0.rect.contains(point) }) {
             target = .light(agentID: hit.agent.id)
         } else if let captionMinX, point.x >= captionMinX, capsuleFrame.contains(point) {
             target = .caption
@@ -248,7 +342,9 @@ final class LightBarView: NSView {
             target = .none
         }
         guard target != hoverTarget else { return }
+        let wasButton = hoverTarget == .overviewButton
         hoverTarget = target
+        if wasButton || target == .overviewButton { applyButtonHighlight(animated: true) }
         onHoverTarget?(target)
     }
 
@@ -275,7 +371,9 @@ final class LightBarView: NSView {
         defer { mouseDownPoint = nil }
         guard !didDrag else { return }
         let point = convert(event.locationInWindow, from: nil)
-        if let hit = hitAreas.first(where: { $0.rect.contains(point) }) {
+        if let buttonHitRect, buttonHitRect.contains(point) {
+            onOverview?()
+        } else if let hit = hitAreas.first(where: { $0.rect.contains(point) }) {
             onSelect?(hit.agent)
         } else {
             onClickBackground?()
@@ -294,6 +392,7 @@ final class LightBarView: NSView {
         let scale = window?.backingScaleFactor ?? 2
         leds.values.forEach { $0.contentsScale = scale }
         placeholder.contentsScale = scale
+        [buttonDivider, buttonBack, buttonIcon].forEach { $0.contentsScale = scale }
         caption.setScale(scale)
     }
 }

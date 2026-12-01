@@ -87,6 +87,8 @@ final class AppSettings {
     // Screen previews.
     /// Resting the pointer on a light shows that agent's screen.
     var hoverPreview: Bool { didSet { save(hoverPreview, "hoverPreview") } }
+    /// A button at the light bar's right end opens the overview.
+    var overviewButton: Bool { didSet { save(overviewButton, "overviewButton") } }
     /// Opens the overview of every agent's screen.
     var overviewShortcut: OverviewShortcut { didSet { save(overviewShortcut.rawValue, "overviewShortcut") } }
     /// Set when the shortcut couldn't be registered (another app has it).
@@ -122,6 +124,7 @@ final class AppSettings {
         soundWhenNeeded = defaults.object(forKey: "soundWhenNeeded") as? Bool ?? true
         soundWhenFinished = defaults.object(forKey: "soundWhenFinished") as? Bool ?? false
         hoverPreview = defaults.object(forKey: "hoverPreview") as? Bool ?? true
+        overviewButton = defaults.object(forKey: "overviewButton") as? Bool ?? true
         overviewShortcut = OverviewShortcut(rawValue: defaults.string(forKey: "overviewShortcut") ?? "") ?? .optionGrave
         allowAnswers = defaults.object(forKey: "allowAnswers") as? Bool ?? true
         previewScale = defaults.object(forKey: "previewScale") as? Double ?? 1

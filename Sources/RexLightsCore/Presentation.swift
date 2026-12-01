@@ -66,10 +66,12 @@ public struct BarLayout: Equatable, Sendable {
     public var ledHeight: CGFloat = 6
     /// Multiplies every size, text included.
     public var scale: CGFloat = 1
+    /// A round button at the right end that opens every agent's screen.
+    public var overviewButton = false
 
     public init(
         ledMinLength: CGFloat, ledMaxLength: CGFloat, separators: Bool, caption: Bool, captionWidth: CGFloat,
-        ledHeight: CGFloat = 6, scale: CGFloat = 1
+        ledHeight: CGFloat = 6, scale: CGFloat = 1, overviewButton: Bool = false
     ) {
         self.ledMinLength = ledMinLength
         self.ledMaxLength = ledMaxLength
@@ -78,6 +80,7 @@ public struct BarLayout: Equatable, Sendable {
         self.captionWidth = captionWidth
         self.ledHeight = ledHeight
         self.scale = scale
+        self.overviewButton = overviewButton
     }
 
     public var metrics: BarMetrics { BarMetrics(self) }
@@ -108,6 +111,11 @@ public struct BarMetrics: Equatable, Sendable {
     public let captionGap: CGFloat
     public let fontSize: CGFloat
     public let hitSlop: CGFloat
+    /// The overview button: a circle inside the capsule's right end cap,
+    /// `buttonInset` from its edges, after a `buttonGap` with a divider.
+    public let buttonSize: CGFloat
+    public let buttonInset: CGFloat
+    public let buttonGap: CGFloat
 
     public init(_ layout: BarLayout) {
         let s = layout.scale
@@ -124,5 +132,8 @@ public struct BarMetrics: Equatable, Sendable {
         captionGap = 10 * s
         fontSize = 11 * s
         hitSlop = 3 * s
+        buttonInset = 2 * s
+        buttonSize = (capsule - 4) * s
+        buttonGap = 9 * s
     }
 }

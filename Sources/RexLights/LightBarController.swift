@@ -14,12 +14,18 @@ final class LightBarController: NSObject, NSWindowDelegate {
     /// popover shows and where it points.
     private var hoverTarget: LightBarView.HoverTarget = .none
     private var retargetTask: Task<Void, Never>?
+    /// The pointer went to the overview button (which opens no popover) and
+    /// hasn't been on a light or the caption since.
+    private var cameFromButton = false
 
     private var captionIndex = 0
     private var captionTimer: Timer?
     private var captionAgentID: String?
 
-    init(monitor: AgentMonitor, settings: AppSettings, feed: ScreenFeed, menuProvider: @escaping () -> NSMenu) {
+    init(
+        monitor: AgentMonitor, settings: AppSettings, feed: ScreenFeed,
+        openOverview: @escaping () -> Void, menuProvider: @escaping () -> NSMenu
+    ) {
         self.monitor = monitor
         self.settings = settings
         self.popover = AgentPopover(monitor: monitor, feed: feed) { agent in monitor.jump(to: agent) }
@@ -33,12 +39,17 @@ final class LightBarController: NSObject, NSWindowDelegate {
             self?.monitor.jump(to: agent)
         }
         bar.onClickBackground = { [weak self] in self?.showPopover() }
+        bar.onOverview = { [weak self] in
+            self?.popover.close()
+            openOverview()
+        }
         bar.onHover = { [weak self] inside in
             guard let self else { return }
             // Leaving the bar (on the way to the popover) keeps what's shown,
             // even if the pointer crossed a neighbouring light.
             if !inside { retargetTask?.cancel() }
-            popover.hoverChanged(inside, view: bar) { [weak self] in self?.anchorRect() ?? .zero }
+            cameFromButton = inside && bar.pointerOnButton
+            hoverChanged(inside && !bar.pointerOnButton)
         }
         bar.onHoverTarget = { [weak self] target in self?.hoverTargetChanged(target) }
         bar.menuProvider = menuProvider
@@ -64,14 +75,23 @@ final class LightBarController: NSObject, NSWindowDelegate {
             caption: settings.captionVisible,
             captionWidth: CGFloat(settings.captionWidth),
             ledHeight: CGFloat(settings.ledHeight),
-            scale: CGFloat(settings.barScale)
+            scale: CGFloat(settings.barScale),
+            overviewButton: settings.overviewButton
         )
+    }
+
+    private var overviewHint: String {
+        let title = L("All agents' screens", "所有 agent 的画面")
+        let shortcut = settings.overviewShortcut
+        guard shortcut.key != nil, settings.shortcutProblem == nil else { return title }
+        return "\(title)  \(shortcut.label)"
     }
 
     func update() {
         let items = monitor.visibleAgents.map { LightBarView.Item(agent: $0, signal: monitor.signal(for: $0)) }
         let layout = self.layout
         resize(to: LightBarView.preferredSize(for: items, layout: layout))
+        bar.overviewHint = overviewHint
         bar.update(items: items, offline: monitor.isOffline, layout: layout, caption: layout.caption ? captionText() : nil)
         scheduleCaptionRotation()
     }
@@ -124,6 +144,11 @@ final class LightBarController: NSObject, NSWindowDelegate {
         popover.show(from: bar) { [weak self] in self?.anchorRect() ?? .zero }
     }
 
+    /// Starts (or, with false, cancels) opening the popover after a short hover.
+    private func hoverChanged(_ wantsPopover: Bool) {
+        popover.hoverChanged(wantsPopover, view: bar) { [weak self] in self?.anchorRect() ?? .zero }
+    }
+
     // MARK: Previews
 
     private var previewAgentID: String? {
@@ -144,6 +169,17 @@ final class LightBarController: NSObject, NSWindowDelegate {
     private func hoverTargetChanged(_ target: LightBarView.HoverTarget) {
         guard target != .none else { return }   // gaps keep what's shown
         retargetTask?.cancel()
+        // The overview button has a tooltip, not a popover: on the way to it
+        // a popover that hasn't opened yet doesn't, and one that's open stays.
+        if target == .overviewButton {
+            cameFromButton = true
+            if !popover.isShown { hoverChanged(false) }
+            return
+        }
+        if cameFromButton {
+            cameFromButton = false
+            if !popover.isShown { hoverChanged(true) }
+        }
         guard popover.isShown else {
             apply(target)
             return

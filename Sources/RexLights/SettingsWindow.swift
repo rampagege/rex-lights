@@ -138,6 +138,7 @@ struct SettingsView: View {
                 }
             }
             .disabled(!settings.hoverPreview)
+            Toggle(L("Button on the light bar for every agent's screen", "灯条上显示「所有 agent 的画面」按钮"), isOn: $settings.overviewButton)
             Picker(L("Shortcut for every agent's screen", "打开所有 agent 画面的快捷键"), selection: $settings.overviewShortcut) {
                 ForEach(OverviewShortcut.allCases) { Text($0.label).tag($0) }
             }

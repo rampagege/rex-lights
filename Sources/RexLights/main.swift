@@ -32,7 +32,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ).make()
         }
         overview = OverviewController(monitor: monitor, settings: settings, feed: feed)
-        bar = LightBarController(monitor: monitor, settings: settings, feed: feed, menuProvider: menu)
+        bar = LightBarController(
+            monitor: monitor, settings: settings, feed: feed,
+            openOverview: { [weak self] in self?.overview?.toggle() },
+            menuProvider: menu
+        )
         pet = PetController(monitor: monitor, settings: settings, library: library, menuProvider: menu)
         statusItem = StatusItemController(monitor: monitor, menuBuilder: menu)
 
@@ -166,6 +170,9 @@ final class PreviewRenderer: NSObject, NSApplicationDelegate {
         )
         let layouts = [
             BarLayout(ledMinLength: 8, ledMaxLength: 20, separators: true, caption: true, captionWidth: 240),
+            BarLayout(ledMinLength: 8, ledMaxLength: 20, separators: true, caption: true, captionWidth: 240, overviewButton: true),
+            BarLayout(ledMinLength: 8, ledMaxLength: 20, separators: false, caption: false, captionWidth: 240, overviewButton: true),
+            BarLayout(ledMinLength: 8, ledMaxLength: 20, separators: true, caption: true, captionWidth: 240, scale: 1.5, overviewButton: true),
             BarLayout(ledMinLength: 8, ledMaxLength: 20, separators: false, caption: false, captionWidth: 240),
             BarLayout(ledMinLength: 8, ledMaxLength: 36, separators: true, caption: false, captionWidth: 240),
             BarLayout(ledMinLength: 8, ledMaxLength: 20, separators: true, caption: true, captionWidth: 240, ledHeight: 12),

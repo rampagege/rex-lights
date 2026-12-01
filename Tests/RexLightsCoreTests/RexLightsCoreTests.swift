@@ -314,6 +314,20 @@ struct BarMetricsTests {
         #expect(big.ledLength(count: 3) == layout.ledLength(count: 3) * 1.5)
     }
 
+    @Test func overviewButtonSitsInTheCapsuleEndCap() {
+        for (led, scale) in [(6.0, 1.0), (16.0, 1.0), (3.0, 0.75), (6.0, 2.0)] {
+            var l = layout
+            l.ledHeight = led
+            l.scale = scale
+            l.overviewButton = true
+            let m = l.metrics
+            // A circle concentric with the round end of the capsule.
+            #expect(abs(m.buttonSize + m.buttonInset * 2 - m.capsuleHeight) < 0.0001)
+            #expect(m.buttonSize > 0 && m.buttonGap > 0)
+        }
+        #expect(!layout.overviewButton)
+    }
+
     @Test func thickLightsGetATallerCapsuleAndRoomToGlow() {
         var thick = layout
         thick.ledHeight = 16

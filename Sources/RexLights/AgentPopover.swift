@@ -194,6 +194,8 @@ final class FloatingPanel: NSPanel {
         isReleasedWhenClosed = false
         // Lets views follow the pointer (which light it's on).
         acceptsMouseMovedEvents = true
+        // Rex Lights is rarely the active app; its tooltips should still show.
+        allowsToolTipsWhenApplicationIsInactive = true
     }
 
     override var canBecomeKey: Bool { false }
