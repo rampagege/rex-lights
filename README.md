@@ -54,7 +54,16 @@ The app follows the system language: Chinese on a Chinese system, English otherw
 - **Drag** the bar or pet anywhere; the position is remembered. A bar near the left or right edge of a screen grows inward.
 - **Right-click** the bar or pet, or click the menu bar icon, for quick switches, Mark All as Seen and Settings… (⌘,).
 
+<p align="center">
+  <img src="docs/media/overview-en.webp" width="880" alt="The overview: every agent's screen, one column per session, the failed one first with a red outline">
+</p>
+
 **Answering from a preview** (Settings → Screen Previews; can be turned off):
+
+<p align="center">
+  <img src="docs/media/preview-en.webp" width="620" alt="Hovering a light that needs approval: the agent's screen, and its numbered prompt as buttons">
+</p>
+
 - When an agent is waiting for you (`blocked`), the numbered options at the bottom of its screen (Claude Code's "Do you want to proceed? ❯ 1. Yes …", Codex's approval box) become buttons. Click one to choose it.
 - With no options there's a reply box instead; Return sends the line to the agent.
 - Safety: only a numbered list with a cursor (❯ or ›) right at the bottom of the screen counts. The screen is read again before anything is sent, and nothing is sent if the prompt changed. The cursor is moved with the arrow keys and checked once more to be on the option you clicked before Return is pressed.
@@ -112,7 +121,7 @@ scripts/build-app.sh            # builds build/Rex Lights.app
 scripts/build-app.sh --install  # also copies it to ~/Applications and opens it
 swift test                      # unit tests
 scripts/mcp-smoke.py            # MCP smoke test (temporary pets folder, English; leaves your pets alone)
-scripts/readme-media.sh         # records the pictures in this README again
+scripts/readme-media.sh         # records the pictures in this README again (a few minutes)
 ```
 
 **Releasing** (maintainers): bump `VERSION`, write `docs/releases/<version>.md`, commit, then run `scripts/release.sh`. It runs the tests, builds with the self-signed "Rex Lights release" identity (`scripts/make-signing-identity.sh`, once per Mac), checks that the binary holds no local paths, signs the zip with `~/.config/rex-lights-release/update.key`, tags, pushes and uploads to GitHub Releases. The key isn't in the repository; if it's lost, everyone has to reinstall by hand to get updates again.
@@ -155,7 +164,7 @@ Text is written in pairs in the code (`L("English", "中文")`); `REXLIGHTS_LANG
 
 Debugging aids:
 - `RexLights --render-preview DIR` renders the detail list, light bar, every pet's moods, Settings, a hover preview card (preview.png) and the overview (overview.png) to PNG files.
-- `RexLights --demo` shows made-up agents (`DemoScript.swift`) instead of connecting to Rex; `--demo-hold N` stays at second N of the script. `scripts/readme-media.sh` uses it to record this README's pictures on a Retina screen, and puts your settings back afterwards.
+- `RexLights --demo` shows made-up agents and screens (`DemoScript.swift`, `DemoScreens.swift`) instead of connecting to Rex; `--demo-hold N` stays at second N of the script, `--demo-preview BLOCK` keeps that light's preview open, `--demo-overview` opens the overview. `scripts/readme-media.sh [bar] [previews] [pets] [icon]` uses it to record this README's pictures on a Retina screen and puts your settings back afterwards; the backdrop it draws can't cover a full-screen app, so look at the pictures before committing them.
 - `RexLights --install-update` installs the latest release at launch, as the menu item does (for testing the updater).
 - `RexLights check-update` downloads and verifies the latest release without installing it.
 - `RexLights screen-dump SESSION BLOCK` prints the screen as the previews read it and the prompt found on it.

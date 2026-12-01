@@ -53,7 +53,16 @@ app 用的是自签名证书（没有 Apple 公证），第一次打开会被拦
 - **拖动**：随便放，位置会记住；灯条在屏幕左/右侧时向内侧伸缩
 - **右键**灯条/宠物或点菜单栏图标：快速开关、全部标为已看、设置…（⌘,）
 
+<p align="center">
+  <img src="docs/media/overview-zh.webp" width="880" alt="总览：每个 agent 的画面，一列一个 session，出错的排最前、红色描边">
+</p>
+
 **在预览里回答**（设置 → 画面预览，可关）：
+
+<p align="center">
+  <img src="docs/media/preview-zh.webp" width="620" alt="悬停一颗等你确认的灯：这个 agent 的画面，编号选项变成了按钮">
+</p>
+
 - agent 等你确认时（`blocked`），画面底部的编号选项（Claude Code 的「Do you want to proceed? ❯ 1. Yes …」、Codex 的审批框）变成按钮，点哪个选哪个
 - 没有选项时是一个回复框，回车把这行字发给 agent
 - 安全：只认带光标（❯ / ›）、贴着画面底部的编号列表；点之前重新读一次画面，确认框变了就不发；
@@ -157,7 +166,7 @@ scripts/                 打包、发布、MCP 冒烟测试、录制 README 图�
 
 调试用：
 - `.build/debug/RexLights --render-preview DIR` 把详情列表、灯条、各宠物的各表情、设置页、悬停画面卡片（preview.png）和总览（overview.png）渲染成 PNG
-- `RexLights --demo`：不连 Rex，显示虚构的 agent（`DemoScript.swift`），录屏用；`--demo-hold N` 停在脚本第 N 秒。`scripts/readme-media.sh` 就是用它在 Retina 屏上录 README 的图，录完把你的设置原样放回
+- `RexLights --demo`：不连 Rex，显示虚构的 agent 和终端画面（`DemoScript.swift`、`DemoScreens.swift`），录屏用；`--demo-hold N` 停在脚本第 N 秒，`--demo-preview BLOCK` 让那颗灯的预览一直开着，`--demo-overview` 打开总览。`scripts/readme-media.sh [bar] [previews] [pets] [icon]` 就是用它在 Retina 屏上录 README 的图，录完把你的设置原样放回；它画的背景盖不住全屏 app，提交前要看一眼图
 - `RexLights --install-update`：启动后立刻安装最新版，和菜单里点更新一样（测更新流程用）
 - `RexLights check-update`：下载并校验最新版，不安装
 - `RexLights screen-dump SESSION BLOCK`：打印预览读到的画面和识别出的确认框

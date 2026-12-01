@@ -1,21 +1,23 @@
 // A stand-in desktop for the README recordings (scripts/readme-media.sh), so
 // the light bar's blur shows a wallpaper instead of whatever is on screen.
 //
-//   Backdrop screen               prints the Retina screen to record on:
-//                                 "x y w h mainHeight" (Cocoa coordinates)
-//   Backdrop show X Y W H STYLE   covers that rect until killed; STYLE is
+//   Backdrop screen [tallest]     prints the Retina screen to record on (the
+//                                 widest, or the tallest): "x y w h mainHeight"
+//                                 (Cocoa coordinates)
+//   Backdrop show X Y W H STYLE   covers that rect until killed (not over a
+//                                 full-screen app: check the pictures); STYLE is
 //                                 "wallpaper" (soft colour blobs) or "plain"
 //                                 (a vertical gradient that tiles sideways)
-//   Backdrop icon X W             prints the Rex Lights menu bar icon's bounds
-//                                 on the screen at X…X+W: "x y w h" (top-left origin)
+//   Backdrop windows X W          prints the bounds of all Rex Lights windows on
+//                                 the screen at X…X+W together: "x y w h" (top-left origin)
 import AppKit
 
 let args = CommandLine.arguments
 
-func retinaScreen() -> NSScreen? {
+func retinaScreen(tallest: Bool) -> NSScreen? {
     NSScreen.screens
         .filter { $0.backingScaleFactor >= 2 }
-        .max { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }
+        .max { tallest ? $0.frame.height < $1.frame.height : $0.frame.width < $1.frame.width }
 }
 
 final class BackdropView: NSView {
@@ -55,24 +57,27 @@ final class BackdropView: NSView {
 switch args.dropFirst().first {
 case "screen":
     _ = NSApplication.shared
-    guard let screen = retinaScreen(), let main = NSScreen.screens.first else {
+    guard let screen = retinaScreen(tallest: args.count > 2 && args[2] == "tallest"), let main = NSScreen.screens.first else {
         FileHandle.standardError.write("no Retina screen\n".data(using: .utf8)!)
         exit(1)
     }
     let f = screen.frame
     print(Int(f.minX), Int(f.minY), Int(f.width), Int(f.height), Int(main.frame.height))
 
-case "icon" where args.count >= 4:
+case "windows" where args.count >= 4:
     let screenX = Double(args[2])!, screenW = Double(args[3])!
     let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
-    for window in windows where (window["kCGWindowOwnerName"] as? String ?? "").hasPrefix("Rex Lights")
-        && window["kCGWindowLayer"] as? Int == Int(CGWindowLevelForKey(.statusWindow)) {
-        guard let b = window["kCGWindowBounds"] as? [String: Double], let x = b["X"], x >= screenX, x < screenX + screenW else { continue }
-        print(Int(x), Int(b["Y"]!), Int(b["Width"]!), Int(b["Height"]!))
-        exit(0)
+    var union = CGRect.null
+    for window in windows where (window["kCGWindowOwnerName"] as? String ?? "").hasPrefix("Rex Lights") {
+        guard let b = window["kCGWindowBounds"] as? [String: Double] else { continue }
+        let rect = CGRect(x: b["X"]!, y: b["Y"]!, width: b["Width"]!, height: b["Height"]!)
+        if rect.minX >= screenX, rect.minX < screenX + screenW { union = union.union(rect) }
     }
-    FileHandle.standardError.write("no menu bar icon on that screen\n".data(using: .utf8)!)
-    exit(1)
+    guard !union.isNull else {
+        FileHandle.standardError.write("no Rex Lights windows on that screen\n".data(using: .utf8)!)
+        exit(1)
+    }
+    print(Int(union.minX), Int(union.minY), Int(union.width), Int(union.height))
 
 case "show" where args.count >= 7:
     let app = NSApplication.shared
@@ -83,7 +88,7 @@ case "show" where args.count >= 7:
     window.level = NSWindow.Level(rawValue: NSWindow.Level.normal.rawValue + 1)
     window.ignoresMouseEvents = true
     window.hasShadow = false
-    window.collectionBehavior = [.canJoinAllSpaces, .stationary]
+    window.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
     window.contentView = BackdropView(frame: NSRect(origin: .zero, size: rect.size), style: args[6])
     window.setFrame(rect, display: true)
     window.orderFrontRegardless()
@@ -91,6 +96,6 @@ case "show" where args.count >= 7:
     app.run()
 
 default:
-    print("usage: Backdrop screen | Backdrop show X Y W H wallpaper|plain | Backdrop icon X W")
+    print("usage: Backdrop screen | Backdrop show X Y W H wallpaper|plain | Backdrop windows X W")
     exit(2)
 }
