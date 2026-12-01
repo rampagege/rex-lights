@@ -219,3 +219,23 @@ public enum OverviewGrid {
         (0..<max(columns, 1)).map { c in Array(stride(from: c, to: count, by: max(columns, 1))) }
     }
 }
+
+/// The overview's state filter: everything (nil), or agents in one state.
+public enum OverviewFilter {
+    public static let order: [Signal] = [.needsYou, .failed, .working, .finished, .resting]
+
+    /// What to offer: everything, then each state that has agents, plus the
+    /// active one even when its last agent has moved on (so it doesn't vanish
+    /// from under the pointer).
+    public static func choices(counts: [Signal: Int], active: Signal?) -> [Signal?] {
+        [nil] + order.filter { (counts[$0] ?? 0) > 0 || $0 == active }.map { Optional($0) }
+    }
+
+    /// The next choice for Tab (or the one before, for Shift-Tab), wrapping around.
+    public static func step(from active: Signal?, in choices: [Signal?], backwards: Bool = false) -> Signal? {
+        guard !choices.isEmpty else { return nil }
+        let i = choices.firstIndex { $0 == active } ?? 0
+        let n = choices.count
+        return choices[(i + (backwards ? n - 1 : 1)) % n]
+    }
+}

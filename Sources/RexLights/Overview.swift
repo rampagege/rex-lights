@@ -65,6 +65,7 @@ final class OverviewController {
         // Switching to another app (⌘Tab, a click elsewhere) puts it away.
         panel.onResignKey = { [weak self] in self?.close() }
         order = OverviewView.urgencyOrder(monitor)
+        selection.filter = nil
         // The most urgent card is picked to start with.
         selection.agentID = OverviewView.ordered(monitor, order: order).first?.id
         let view = OverviewView(
@@ -141,8 +142,14 @@ extension OverviewController {
         }
         if let direction {
             let size = panel?.frame.size ?? CGSize(width: 1440, height: 900)
-            let columns = OverviewView.navigationColumns(monitor: monitor, order: order, size: size)
+            let columns = OverviewView.navigationColumns(monitor: monitor, order: order, filter: selection.filter, size: size)
             selection.agentID = OverviewNavigation.move(direction, from: selection.agentID, in: columns)
+            return true
+        }
+        if event.keyCode == UInt16(kVK_Tab) {
+            let choices = OverviewFilter.choices(counts: OverviewView.counts(monitor), active: selection.filter)
+            selection.filter = OverviewFilter.step(from: selection.filter, in: choices, backwards: event.modifierFlags.contains(.shift))
+            OverviewView.keepSelectionShown(selection, monitor: monitor, order: order)
             return true
         }
         if event.keyCode == UInt16(kVK_Return) || event.keyCode == UInt16(kVK_ANSI_KeypadEnter) {
@@ -177,6 +184,8 @@ extension OverviewController {
 @Observable
 final class OverviewSelection {
     var agentID: String?
+    /// Only agents in this state; nil for all of them.
+    var filter: Signal?
 }
 
 /// A borderless full-screen panel that takes the keyboard without making
@@ -258,7 +267,25 @@ struct OverviewView: View {
             .map(\.element)
     }
 
-    private var agents: [Agent] { Self.ordered(monitor, order: order) }
+    private var agents: [Agent] { Self.shown(monitor, order: order, filter: selection.filter) }
+
+    /// The agents in `order` that pass the filter.
+    @MainActor
+    static func shown(_ monitor: AgentMonitor, order: [String], filter: Signal?) -> [Agent] {
+        ordered(monitor, order: order).filter { filter == nil || monitor.signal(for: $0) == filter }
+    }
+
+    @MainActor
+    static func counts(_ monitor: AgentMonitor) -> [Signal: Int] {
+        Dictionary(OverviewFilter.order.map { ($0, monitor.count($0)) }, uniquingKeysWith: { a, _ in a })
+    }
+
+    /// A picked card the filter hides gives way to the first one shown.
+    @MainActor
+    static func keepSelectionShown(_ selection: OverviewSelection, monitor: AgentMonitor, order: [String]) {
+        let shown = shown(monitor, order: order, filter: selection.filter)
+        if !shown.contains(where: { $0.id == selection.agentID }) { selection.agentID = shown.first?.id }
+    }
 
     /// What decides where cards sit: which agents, and which show answers.
     private var layoutKey: String {
@@ -279,8 +306,8 @@ struct OverviewView: View {
 
     /// The agents column by column as the grid shows them, for the arrow keys.
     @MainActor
-    static func navigationColumns(monitor: AgentMonitor, order: [String], size: CGSize) -> [[String]] {
-        let agents = ordered(monitor, order: order)
+    static func navigationColumns(monitor: AgentMonitor, order: [String], filter: Signal?, size: CGSize) -> [[String]] {
+        let agents = shown(monitor, order: order, filter: filter)
         let columns = grid(count: agents.count, size: size).columns
         return OverviewGrid.columns(count: agents.count, columns: columns).map { $0.map { agents[$0].id } }
     }
@@ -303,7 +330,9 @@ struct OverviewView: View {
             VStack(alignment: .leading, spacing: 26) {
                 header
                 if agents.isEmpty {
-                    Text(L("No agent has reported a status yet.", "还没有 agent 上报状态。"))
+                    Text(monitor.agents.isEmpty
+                         ? L("No agent has reported a status yet.", "还没有 agent 上报状态。")
+                         : L("No agent in this state right now.", "现在没有这个状态的 agent。"))
                         .font(.title3)
                         .foregroundStyle(.secondary)
                 } else {
@@ -343,18 +372,13 @@ struct OverviewView: View {
     }
 
     private var header: some View {
-        HStack(alignment: .center, spacing: 14) {
+        let counts = Self.counts(monitor)
+        return HStack(alignment: .center, spacing: 14) {
             Text(L("All agents", "全部 agent"))
                 .font(.system(size: 24, weight: .semibold))
-            ForEach([Signal.needsYou, .failed, .working, .finished], id: \.self) { signal in
-                let n = monitor.count(signal)
-                if n > 0 {
-                    Text("\(Self.word(signal)) \(n)")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Palette.color(signal))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(Palette.color(signal).opacity(0.16)))
+            HStack(spacing: 6) {
+                ForEach(OverviewFilter.choices(counts: counts, active: selection.filter), id: \.self) { choice in
+                    filterChip(choice, count: choice.map { counts[$0] ?? 0 } ?? monitor.agents.count)
                 }
             }
             Spacer()
@@ -363,11 +387,33 @@ struct OverviewView: View {
                 Text(shortcut == .off
                      ? L("Esc closes", "Esc 关闭")
                      : L("\(shortcut.label) or Esc closes", "\(shortcut.label) 或 Esc 关闭"))
-                Text(L("Arrows pick · Return jumps · 1–9 answer", "方向键选 · 回车跳过去 · 1–9 回答"))
+                Text(L("Tab filters · Arrows pick · Return jumps · 1–9 answer", "Tab 筛选 · 方向键选 · 回车跳过去 · 1–9 回答"))
             }
             .font(.system(size: 13))
             .foregroundStyle(.secondary)
         }
+    }
+
+    /// A state with its count; picking it shows only those agents, picking
+    /// it again shows all.
+    private func filterChip(_ choice: Signal?, count: Int) -> some View {
+        let active = selection.filter == choice
+        let tint = choice.map { Palette.color($0) } ?? Color.white
+        return Button {
+            selection.filter = active ? nil : choice
+            Self.keepSelectionShown(selection, monitor: monitor, order: order)
+        } label: {
+            Text("\(choice.map(Self.word) ?? L("All", "全部")) \(count)")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(choice == nil ? (active ? Color.primary : Color.secondary) : tint)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(RoundedRectangle(cornerRadius: 7).fill(tint.opacity(active ? 0.30 : 0.12)))
+                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(tint.opacity(active ? 0.75 : 0), lineWidth: 1))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(choice == nil ? L("Show all agents", "显示全部 agent") : L("Show only these; again for all", "只看这些；再点一次看全部"))
     }
 
     private static func word(_ signal: Signal) -> String {
