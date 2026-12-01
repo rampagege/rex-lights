@@ -19,14 +19,14 @@ extension View {
 }
 
 extension Agent {
-    var screenTarget: ScreenTarget { ScreenTarget(sessionID: sessionID, blockID: blockID) }
+    var screenTarget: ScreenTarget { ScreenTarget(sessionID: sessionID, blockID: blockID, host: host) }
 }
 
 enum AgentText {
     /// "billing · Tab 1 · Claude Code · 2 min ago"
     static func subtitle(_ agent: Agent, now: Date, session: Bool) -> String {
         var parts: [String] = []
-        if session { parts.append(agent.sessionLabel) }
+        if session { parts.append(agent.sessionName) }
         if let index = agent.windowIndex { parts.append("Tab \(index)") }
         if let app = Palette.appName(agent.app) { parts.append(app) }
         if let updated = agent.updatedAt {

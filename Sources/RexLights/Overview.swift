@@ -160,7 +160,7 @@ struct OverviewView: View {
             if let last = result.last, last.id == agent.sessionID {
                 result[result.count - 1].agents.append(agent)
             } else {
-                result.append((agent.sessionID, agent.sessionLabel, [agent]))
+                result.append((agent.sessionID, agent.sessionName, [agent]))
             }
         }
         return result

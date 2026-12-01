@@ -123,7 +123,10 @@ public enum RexEvent: Sendable, Equatable {
 
 /// One light: a single status record in a single terminal.
 public struct Agent: Identifiable, Sendable, Equatable {
-    public var id: String { "\(blockID)#\(recordID)" }
+    /// Unique across hosts: an agent on another machine carries its host.
+    public var id: String { (host.map { "\($0)/" } ?? "") + "\(blockID)#\(recordID)" }
+    /// The Rex host it runs on, as `rex hosts` labels it; nil for this Mac.
+    public var host: String?
     public var sessionID: String
     public var sessionLabel: String
     public var windowID: String?
@@ -138,6 +141,9 @@ public struct Agent: Identifiable, Sendable, Equatable {
     public var progress: Int?
     public var updatedAt: Date?
 
+    /// The session's name, with the host when it isn't this Mac.
+    public var sessionName: String { host.map { "\(sessionLabel) · \($0)" } ?? sessionLabel }
+
     public init(
         sessionID: String,
         sessionLabel: String,
@@ -151,8 +157,10 @@ public struct Agent: Identifiable, Sendable, Equatable {
         msg: String?,
         kind: BlockedKind?,
         progress: Int?,
-        updatedAt: Date?
+        updatedAt: Date?,
+        host: String? = nil
     ) {
+        self.host = host
         self.sessionID = sessionID
         self.sessionLabel = sessionLabel
         self.windowID = windowID

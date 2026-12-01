@@ -19,6 +19,11 @@ enum RexCLIError: LocalizedError {
 /// to the server socket directly, and the CLI finds the server on its own.
 struct RexCLI: Sendable {
     let executable: URL
+    /// The Rex host to talk to (`rex -S`), as `rex hosts` labels it; nil for this Mac.
+    var server: String? = nil
+
+    /// `-S <host>` when talking to another machine.
+    var serverArgs: [String] { server.map { ["-S", $0] } ?? [] }
 
     /// Never start a server just because we looked for one.
     static let globalArgs = ["--autostart=false"]
@@ -75,11 +80,12 @@ struct RexCLI: Sendable {
     /// Runs `rex` to completion and returns its standard output.
     func run(_ args: [String], stdin: Data? = nil, timeout: TimeInterval = 10) async throws -> Data {
         let executable = self.executable
+        let fullArgs = Self.globalArgs + serverArgs + args
         return try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .utility).async {
                 let process = Process()
                 process.executableURL = executable
-                process.arguments = Self.globalArgs + args
+                process.arguments = fullArgs
                 process.environment = Self.environment
 
                 let out = Pipe(), err = Pipe()

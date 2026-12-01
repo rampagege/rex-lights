@@ -121,7 +121,7 @@ struct MenuBuilder {
         )
         text.append(NSAttributedString(string: agent.title))
         text.append(NSAttributedString(
-            string: "  \(agent.sessionLabel) · \(Palette.label(for: agent, signal: signal))",
+            string: "  \(agent.sessionName) · \(Palette.label(for: agent, signal: signal))",
             attributes: [.foregroundColor: NSColor.secondaryLabelColor, .font: NSFont.menuFont(ofSize: 11)]
         ))
         return text

@@ -13,7 +13,8 @@ import RexLightsCore
 final class ScreenFeed {
     private(set) var screens: [String: TerminalScreen] = [:]
 
-    @ObservationIgnored private let cliProvider: @MainActor () -> RexCLI?
+    /// The `rex` command for a host (nil: this Mac).
+    @ObservationIgnored private let cliProvider: @MainActor (String?) -> RexCLI?
     @ObservationIgnored private var watchers: [UUID: Set<ScreenTarget>] = [:]
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var inFlight = false
@@ -24,12 +25,12 @@ final class ScreenFeed {
 
     static let interval: TimeInterval = 1
 
-    init(cliProvider: @escaping @MainActor () -> RexCLI?) {
+    init(cliProvider: @escaping @MainActor (String?) -> RexCLI?) {
         self.cliProvider = cliProvider
     }
 
     convenience init(monitor: AgentMonitor) {
-        self.init { [weak monitor] in monitor?.rexCLI }
+        self.init { [weak monitor] host in monitor?.cli(for: host) }
     }
 
     // MARK: Watching
@@ -85,12 +86,23 @@ final class ScreenFeed {
     func refresh() async {
         guard !inFlight else { return }
         let targets = watched
-        guard !targets.isEmpty, let cli = cliProvider() else { return }
+        guard !targets.isEmpty else { return }
         inFlight = true
         defer { inFlight = false }
-        let started = Date()
-        guard let fresh = try? await Self.read(Array(targets), cli: cli) else { return }
-        store(fresh, readAt: started)
+        // One `rex do` per host, all at once.
+        let byHost = Dictionary(grouping: targets, by: \.host)
+        await withTaskGroup(of: (Date, [String: TerminalScreen]?).self) { group in
+            for (host, hostTargets) in byHost {
+                guard let cli = cliProvider(host) else { continue }
+                group.addTask {
+                    let started = Date()
+                    return (started, try? await Self.read(hostTargets, cli: cli))
+                }
+            }
+            for await (started, fresh) in group {
+                if let fresh { store(fresh, readAt: started) }
+            }
+        }
     }
 
     private func store(_ fresh: [String: TerminalScreen], readAt started: Date) {
@@ -111,7 +123,7 @@ final class ScreenFeed {
 
     /// Reads one terminal now, bypassing the timer.
     func readNow(_ target: ScreenTarget) async -> TerminalScreen? {
-        guard let cli = cliProvider() else { return nil }
+        guard let cli = cliProvider(target.host) else { return nil }
         let started = Date()
         guard let screen = try? await Self.read([target], cli: cli)[target.blockID] else { return nil }
         store([target.blockID: screen], readAt: started)
@@ -140,7 +152,7 @@ final class ScreenFeed {
     /// pressed.
     func choose(_ index: Int, of seen: ChoicePrompt, agent: Agent) async -> SendResult {
         let target = agent.screenTarget
-        guard let cli = cliProvider(), target.isValid else { return .failed(L("rex not found", "找不到 rex")) }
+        guard let cli = cliProvider(target.host), target.isValid else { return .failed(L("rex not found", "找不到 rex")) }
         guard let screen = await readNow(target) else { return .failed(L("Couldn't read the screen", "读不到画面")) }
         guard screen.agentInFront else { return .agentNotInFront }
         guard let prompt = ChoicePrompt.detect(in: screen.texts),
@@ -178,7 +190,7 @@ final class ScreenFeed {
         let line = Self.cleanReply(text)
         guard !line.isEmpty else { return .failed(L("Nothing to send", "没有要发送的内容")) }
         let target = agent.screenTarget
-        guard let cli = cliProvider(), target.isValid else { return .failed(L("rex not found", "找不到 rex")) }
+        guard let cli = cliProvider(target.host), target.isValid else { return .failed(L("rex not found", "找不到 rex")) }
         guard let before = await readNow(target), !before.lines.isEmpty else {
             return .failed(L("Couldn't read the screen", "读不到画面"))
         }

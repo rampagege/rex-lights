@@ -545,7 +545,7 @@ if arguments.dropFirst().first == "answer" {
         msg: nil, kind: nil, progress: nil, updatedAt: nil
     )
     Task {
-        let feed = ScreenFeed { cli }
+        let feed = ScreenFeed { _ in cli }
         let result: ScreenFeed.SendResult
         if arguments[4] == "choose" {
             guard let n = Int(arguments[5]),

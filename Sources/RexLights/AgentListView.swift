@@ -12,7 +12,7 @@ struct AgentListView: View {
             if let last = result.last, last.0 == agent.sessionID {
                 result[result.count - 1].2.append(agent)
             } else {
-                result.append((agent.sessionID, agent.sessionLabel, [agent]))
+                result.append((agent.sessionID, agent.sessionName, [agent]))
             }
         }
         return result

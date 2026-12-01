@@ -93,7 +93,8 @@ public struct RexModel: Sendable, Equatable {
 
     /// Every record as a light, in a stable order: by session, then by block
     /// (block IDs are time-ordered UUIDv7s), then by record id.
-    public func agents() -> [Agent] {
+    /// - Parameter host: the Rex host this model mirrors; nil for this Mac.
+    public func agents(host: String? = nil) -> [Agent] {
         let orderedBlocks = blocks.values.sorted { a, b in
             let oa = sessions[a.sessionID]?.order ?? Int.max
             let ob = sessions[b.sessionID]?.order ?? Int.max
@@ -124,7 +125,8 @@ public struct RexModel: Sendable, Equatable {
                     msg: record.msg,
                     kind: record.kind,
                     progress: record.progress,
-                    updatedAt: record.updatedAt
+                    updatedAt: record.updatedAt,
+                    host: host
                 ))
             }
         }

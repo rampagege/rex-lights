@@ -430,3 +430,42 @@ struct SoundListTests {
         #expect(SoundList.migrated(stored: "Hero", legacyOn: false, defaultOn: true, legacySound: "Glass") == "Hero")
     }
 }
+
+@Suite("Several Rex hosts")
+struct HostTests {
+    @Test func hostsListNamesOnlyOtherMachines() throws {
+        let json = #"""
+        {"home":{"label":"","endpoint":"unix:///x.sock","this_machine":true,"reached":true},
+         "hosts":[{"host":{"endpoints":["https://mini.example.ts.net"],"label":"mac-mini","id":"host:1"},"from":"home","held":false},
+                  {"host":{"endpoints":["https://b.example"],"label":"","id":"host:2"},"from":"home","held":false},
+                  {"host":{"endpoints":["https://c.example"],"label":"mac-mini","id":"host:3"},"from":"home","held":false},
+                  {"host":{"endpoints":["https://d.example"],"label":"studio","id":"host:4"},"from":"home","held":false}],
+         "warnings":[]}
+        """#
+        #expect(try RexParser.parseHosts(Data(json.utf8)) == ["mac-mini", "studio"])
+    }
+
+    @Test func agentsKnowTheirHostAndStayDistinct() {
+        var model = RexModel()
+        model.apply(snapshot: RexSnapshot(
+            sessions: [SessionInfo(id: "s1", label: "quiet-sierra", order: 0)],
+            windows: [],
+            blocks: [BlockInfo(id: "b1", sessionID: "s1", records: ["": StatusRecord(state: .done, app: "codex")])]
+        ))
+        let local = model.agents()
+        let remote = model.agents(host: "mac-mini")
+        #expect(local[0].host == nil)
+        #expect(remote[0].host == "mac-mini")
+        #expect(local[0].id != remote[0].id)
+        #expect(local[0].sessionName == "quiet-sierra")
+        #expect(remote[0].sessionName == "quiet-sierra · mac-mini")
+    }
+
+    @Test func screenTargetsCarryTheirHost() {
+        let local = ScreenTarget(sessionID: "session:01a2", blockID: "block:01a2")
+        let remote = ScreenTarget(sessionID: "session:01a2", blockID: "block:01a2", host: "mac-mini")
+        #expect(local != remote)
+        #expect(remote.isValid)
+        #expect(!ScreenTarget(sessionID: "session:01a2", blockID: "block:01a2", host: "bad\nhost").isValid)
+    }
+}

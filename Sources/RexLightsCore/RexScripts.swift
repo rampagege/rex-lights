@@ -2,16 +2,22 @@
 public struct ScreenTarget: Hashable, Sendable {
     public var sessionID: String
     public var blockID: String
+    /// The Rex host it's on (passed to `rex -S`); nil for this Mac.
+    public var host: String?
 
-    public init(sessionID: String, blockID: String) {
+    public init(sessionID: String, blockID: String, host: String? = nil) {
         self.sessionID = sessionID
         self.blockID = blockID
+        self.host = host
     }
 
     /// Rex IDs look like `block:01a22a6d-…`. Anything else is refused before
     /// it gets near a script or a command line.
     public var isValid: Bool {
-        [sessionID, blockID].allSatisfy { id in
+        if let host, host.isEmpty || host.count > 128 || host.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }) {
+            return false
+        }
+        return [sessionID, blockID].allSatisfy { id in
             !id.isEmpty && id.count < 128 && id.unicodeScalars.allSatisfy { s in
                 s.isASCII && (s.properties.isAlphabetic || ("0"..."9").contains(s) || s == ":" || s == "-" || s == "_")
             }

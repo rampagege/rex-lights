@@ -75,6 +75,25 @@ public enum RexParser {
         }
     }
 
+    // MARK: Hosts
+
+    /// The other machines' labels from `rex hosts --json`, each once, in order.
+    /// This Mac (`home`) and hosts without a label are left out.
+    public static func parseHosts(_ data: Data) throws -> [String] {
+        guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw SnapshotError.malformed
+        }
+        var labels: [String] = []
+        for entry in objects(obj["hosts"]) {
+            guard let host = entry["host"] as? [String: Any],
+                  let label = (host["label"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !label.isEmpty, !labels.contains(label)
+            else { continue }
+            labels.append(label)
+        }
+        return labels
+    }
+
     // MARK: Snapshot
 
     public enum SnapshotError: Error {

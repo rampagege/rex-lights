@@ -2,8 +2,9 @@ import AppKit
 import Observation
 import RexLightsCore
 
-/// Keeps the list of agents current: one snapshot on start, then
-/// `rex events --all --json`, with a periodic snapshot as a safety net.
+/// Keeps the list of agents current, on this Mac and on every other Rex host
+/// in `rex hosts`: for each, one snapshot on start, then `rex events --all
+/// --json`, with a periodic snapshot as a safety net.
 @MainActor
 @Observable
 final class AgentMonitor {
@@ -15,6 +16,7 @@ final class AgentMonitor {
     }
 
     private(set) var agents: [Agent] = []
+    /// This Mac's server; other hosts going away doesn't make the bar offline.
     private(set) var connection: Connection = .starting
     private(set) var now = Date()
     /// Set when jumping to another session failed because Rex.app's Remote
@@ -23,31 +25,34 @@ final class AgentMonitor {
 
     let settings: AppSettings
 
-    @ObservationIgnored private var model = RexModel()
     @ObservationIgnored private var acknowledged: [String: Date] = [:]
     @ObservationIgnored private var signals: [String: Signal] = [:]
     @ObservationIgnored private var hasLoaded = false
     @ObservationIgnored private var cli: RexCLI?
-    @ObservationIgnored private let stream = LineStreamProcess()
-    @ObservationIgnored private var streamStartedAt = Date.distantPast
-    @ObservationIgnored private var restartDelay: TimeInterval = 1
-    @ObservationIgnored private var snapshotTask: Task<Void, Never>?
-    @ObservationIgnored private var snapshotPending = false
+    /// This Mac first, then the other hosts in `rex hosts` order.
+    @ObservationIgnored private var links: [HostLink] = []
     @ObservationIgnored private var timers: [Timer] = []
     @ObservationIgnored private var lastSound = Date.distantPast
     /// The tab Rex.app showed most recently, from `size_changed` and
-    /// `active_window_changed`.
+    /// `active_window_changed` on any host.
     @ObservationIgnored private var visibleWindowID: String?
-    @ObservationIgnored private var tabSwitches = TabSwitchFilter()
     @ObservationIgnored private var activationObserver: NSObjectProtocol?
+    /// The label of this Mac's Rex.app, which it also uses on other hosts.
+    @ObservationIgnored private var appLabel: String?
 
     private var policy: SignalPolicy {
         SignalPolicy(freshDone: settings.finishedMinutes * 60, freshError: max(settings.finishedMinutes * 60, 2 * 60 * 60))
     }
     @ObservationIgnored var onChange: [() -> Void] = []
 
-    /// The `rex` command, once found.
+    /// The `rex` command for this Mac, once found.
     var rexCLI: RexCLI? { cli }
+
+    /// The `rex` command for an agent's host (nil: this Mac).
+    func cli(for host: String?) -> RexCLI? {
+        guard let host else { return cli }
+        return links.first { $0.host == host }?.cli
+    }
 
     init(settings: AppSettings) {
         self.settings = settings
@@ -91,7 +96,7 @@ final class AgentMonitor {
         Task { await connect() }
 
         let resync = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { _ in
-            MainActor.assumeIsolated { self.requestSnapshot(after: 0) }
+            MainActor.assumeIsolated { self.links.forEach { $0.requestSnapshot(after: 0) } }
         }
         let tick = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { _ in
             MainActor.assumeIsolated {
@@ -99,7 +104,11 @@ final class AgentMonitor {
                 self.recompute()
             }
         }
-        timers = [resync, tick]
+        // Hosts are added and removed in Rex.app; look again now and then.
+        let hosts = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in
+            MainActor.assumeIsolated { _ = Task { await self.refreshHosts() } }
+        }
+        timers = [resync, tick, hosts]
 
         // Coming back to Rex means looking at the tab it shows.
         activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
@@ -115,7 +124,7 @@ final class AgentMonitor {
         }
         timers.forEach { $0.invalidate() }
         timers = []
-        stream.stop()
+        links.forEach { $0.stop() }
     }
 
     private func connect() async {
@@ -127,78 +136,69 @@ final class AgentMonitor {
             await connect()
             return
         }
-        cli = RexCLI(executable: url)
-        startStream()
-        requestSnapshot(after: 0)
+        let cli = RexCLI(executable: url)
+        self.cli = cli
+        let local = HostLink(host: nil, cli: cli, monitor: self)
+        links = [local]
+        local.start()
+        await refreshHosts()
     }
 
-    // MARK: Event stream
-
-    private func startStream() {
+    /// Connects to hosts added in Rex.app and lets go of removed ones.
+    private func refreshHosts() async {
         guard let cli else { return }
-        do {
-            try stream.start(
-                executable: cli.executable,
-                arguments: RexCLI.globalArgs + ["events", "--all", "--json"],
-                onLine: { line in
-                    let event = RexParser.parseEvent(line)
-                    guard event != .ignored else { return }
-                    // DispatchQueue.main keeps events in order.
-                    DispatchQueue.main.async {
-                        MainActor.assumeIsolated { self.handle(event) }
-                    }
-                },
-                onExit: { _ in
-                    DispatchQueue.main.async {
-                        MainActor.assumeIsolated { self.streamExited() }
-                    }
-                }
-            )
-            streamStartedAt = Date()
-        } catch {
-            streamExited()
+        guard let data = try? await cli.run(["hosts", "--json"], timeout: 8),
+              let labels = try? RexParser.parseHosts(data)
+        else { return }
+        let current = links.compactMap(\.host)
+        guard labels != current else { return }
+        var kept: [HostLink] = links.filter { $0.host == nil }
+        for label in labels {
+            if let existing = links.first(where: { $0.host == label }) {
+                kept.append(existing)
+            } else {
+                var remote = cli
+                remote.server = label
+                let link = HostLink(host: label, cli: remote, monitor: self)
+                kept.append(link)
+                link.start()
+            }
         }
+        for link in links where link.host != nil && !labels.contains(link.host!) {
+            link.stop()
+        }
+        links = kept
+        recompute()
     }
 
-    private func streamExited() {
-        // A stream that ran for a while was healthy; restart quickly.
-        if Date().timeIntervalSince(streamStartedAt) > 30 { restartDelay = 1 }
-        let delay = restartDelay
-        restartDelay = min(restartDelay * 2, 30)
-        Task {
-            try? await Task.sleep(for: .seconds(delay))
-            guard !self.stream.isRunning else { return }
-            self.startStream()
-            self.requestSnapshot(after: 0.2)
-        }
-    }
+    // MARK: Events
 
-    private func handle(_ event: RexEvent) {
+    func handle(_ event: RexEvent, from link: HostLink) {
         switch event {
         case let .activeWindowChanged(sessionID, windowID):
             // After a tab closes or moves, Rex picks a new active tab in that
             // session even when nobody is looking at it: not a sign of anyone
             // looking at the tab (it would turn its results grey for good).
-            if tabSwitches.isPersonSwitching(sessionID: sessionID, at: Date()) { windowShown(windowID) }
+            if link.tabSwitches.isPersonSwitching(sessionID: sessionID, at: Date()) { windowShown(windowID) }
             return
         case let .windowsChanged(sessionID):
-            tabSwitches.windowsChanged(sessionID: sessionID, at: Date())
+            link.tabSwitches.windowsChanged(sessionID: sessionID, at: Date())
         case let .blockShown(sessionID, blockID):
             // Rex.app resizes a terminal when it puts it on screen. Unlike
             // active_window_changed, this also fires on session switches. A
             // terminal whose tab just moved has its old tab on record until
             // the next snapshot; that tab isn't the one being looked at.
-            if let windowID = model.shownWindow(sessionID: sessionID, blockID: blockID) {
+            if let windowID = link.model.shownWindow(sessionID: sessionID, blockID: blockID) {
                 windowShown(windowID)
-            } else if model.blocks[blockID] != nil {
-                requestSnapshot(after: 0.4)
+            } else if link.model.blocks[blockID] != nil {
+                link.requestSnapshot(after: 0.4)
             }
             return
         default:
             break
         }
-        if model.apply(event) {
-            requestSnapshot(after: 0.4)
+        if link.model.apply(event) {
+            link.requestSnapshot(after: 0.4)
         }
         switch event {
         case .structural, .windowsChanged: break
@@ -221,47 +221,20 @@ final class AgentMonitor {
 
     static let rexBundleID = "com.superlogical.rex"
 
-    // MARK: Snapshots
-
-    /// Debounced: bursts of layout events lead to one snapshot.
-    func requestSnapshot(after delay: TimeInterval) {
-        if snapshotTask != nil {
-            snapshotPending = true
-            return
-        }
-        snapshotTask = Task {
-            if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
-            await takeSnapshot()
-            snapshotTask = nil
-            if snapshotPending {
-                snapshotPending = false
-                requestSnapshot(after: 0.4)
-            }
-        }
-    }
-
-    private func takeSnapshot() async {
-        guard let cli else { return }
-        do {
-            let data = try await cli.run(["do", "-", "--json"], stdin: Data(RexScripts.snapshot.utf8), timeout: 8)
-            let snapshot = try RexParser.parseSnapshot(data)
-            model.apply(snapshot: snapshot)
-            connection = .connected
-            now = Date()
-            recompute()
-            hasLoaded = true
-        } catch {
-            model.clear()
-            connection = .offline(error.localizedDescription)
-            recompute()
-        }
+    /// A host's snapshot arrived (or failed). What a host shows when it
+    /// first connects isn't news: no sounds for it.
+    func linkUpdated(_ link: HostLink, first: Bool) {
+        if link.host == nil { connection = link.connection }
+        now = Date()
+        recompute(silently: first)
+        if link.host == nil, link.connection == .connected { hasLoaded = true }
     }
 
     // MARK: Changes
 
-    func recompute() {
+    func recompute(silently: Bool = false) {
         now = Date()
-        let newAgents = model.agents()
+        let newAgents = links.flatMap { $0.model.agents(host: $0.host) }
         // A result that lands in the tab you're looking at is seen at once.
         for agent in SeenRules.seen(agents: newAgents, visibleWindowID: visibleWindowID, rexIsFrontmost: rexIsFrontmost) {
             acknowledged[agent.id] = agent.updatedAt ?? now
@@ -272,7 +245,7 @@ final class AgentMonitor {
             newSignals[agent.id] = policy.signal(for: agent, now: now, acknowledgedAt: acknowledged[agent.id])
         }
 
-        if hasLoaded {
+        if hasLoaded, !silently {
             let becameNeeded = newSignals.contains { id, s in s == .needsYou && signals[id] != .needsYou }
             let becameFinished = newSignals.contains { id, s in
                 s == .finished && signals[id] != nil && signals[id] != .finished
@@ -311,18 +284,22 @@ final class AgentMonitor {
         recompute()
     }
 
-    /// Shows the agent's pane in Rex.
+    /// Shows the agent's pane in Rex, on whichever host it runs.
     func jump(to agent: Agent) {
         acknowledge(agent)
-        guard let cli else { return }
+        guard let local = cli, let cli = cli(for: agent.host) else { return }
         Task {
             // Focus the block inside its session (server side).
             _ = try? await cli.run(["focus", "-s", agent.sessionID, agent.blockID])
 
-            // Ask the Mac app to show that session and tab.
+            // Ask this Mac's Rex.app to show that session and tab. On another
+            // host it's one of several app clients: the one with our label.
             var args = ["do", "session.select", "session_id=\(agent.sessionID)"]
             if let windowID = agent.windowID { args.append("window_id=\(windowID)") }
-            if let client = await macClientID(cli) { args = ["-C", client] + args }
+            if appLabel == nil { appLabel = await Self.appClients(local).first?.label }
+            let clients = await Self.appClients(cli)
+            let ours = clients.first { $0.label != nil && $0.label == appLabel } ?? (agent.host == nil ? clients.first : nil)
+            if let client = ours?.id { args = ["-C", client] + args }
             do {
                 _ = try await cli.run(args)
                 needsRemoteControl = false
@@ -336,17 +313,20 @@ final class AgentMonitor {
         }
     }
 
-    private func macClientID(_ cli: RexCLI) async -> String? {
+    /// The Mac app clients connected to a server.
+    private static func appClients(_ cli: RexCLI) async -> [(id: String, label: String?)] {
         guard
             let data = try? await cli.run(["client", "ls", "--json"]),
             let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
             let clients = obj["clients"] as? [[String: Any]]
-        else { return nil }
-        let mac = clients.first { client in
+        else { return [] }
+        return clients.compactMap { client in
             let info = client["info"] as? [String: Any]
-            return info?["kind"] as? String == "app" && info?["platform"] as? String == "macos"
+            guard info?["kind"] as? String == "app", info?["platform"] as? String == "macos",
+                  let id = client["client_id"] as? String
+            else { return nil }
+            return (id, info?["label"] as? String)
         }
-        return mac?["client_id"] as? String
     }
 
     private func activateRex() {
@@ -354,5 +334,125 @@ final class AgentMonitor {
         let config = NSWorkspace.OpenConfiguration()
         config.activates = true
         NSWorkspace.shared.openApplication(at: url, configuration: config)
+    }
+}
+
+/// One Rex server: this Mac's or another host's. Mirrors it in a model, kept
+/// current by an event stream and snapshots, and hands events to the monitor.
+@MainActor
+final class HostLink {
+    /// As `rex hosts` labels it; nil for this Mac.
+    let host: String?
+    let cli: RexCLI
+    var model = RexModel()
+    private(set) var connection: AgentMonitor.Connection = .starting
+    /// A snapshot has arrived at least once.
+    private(set) var loaded = false
+    var tabSwitches = TabSwitchFilter()
+
+    private weak var monitor: AgentMonitor?
+    private let stream = LineStreamProcess()
+    private var streamStartedAt = Date.distantPast
+    private var restartDelay: TimeInterval = 1
+    private var snapshotTask: Task<Void, Never>?
+    private var snapshotPending = false
+    private var stopped = false
+
+    init(host: String?, cli: RexCLI, monitor: AgentMonitor) {
+        self.host = host
+        self.cli = cli
+        self.monitor = monitor
+    }
+
+    func start() {
+        startStream()
+        requestSnapshot(after: 0)
+    }
+
+    func stop() {
+        stopped = true
+        stream.stop()
+        snapshotTask?.cancel()
+    }
+
+    private func startStream() {
+        guard !stopped else { return }
+        do {
+            try stream.start(
+                executable: cli.executable,
+                arguments: RexCLI.globalArgs + cli.serverArgs + ["events", "--all", "--json"],
+                onLine: { line in
+                    let event = RexParser.parseEvent(line)
+                    guard event != .ignored else { return }
+                    // DispatchQueue.main keeps events in order.
+                    DispatchQueue.main.async {
+                        MainActor.assumeIsolated {
+                            guard !self.stopped else { return }
+                            self.monitor?.handle(event, from: self)
+                        }
+                    }
+                },
+                onExit: { _ in
+                    DispatchQueue.main.async {
+                        MainActor.assumeIsolated { self.streamExited() }
+                    }
+                }
+            )
+            streamStartedAt = Date()
+        } catch {
+            streamExited()
+        }
+    }
+
+    private func streamExited() {
+        guard !stopped else { return }
+        // A stream that ran for a while was healthy; restart quickly.
+        if Date().timeIntervalSince(streamStartedAt) > 30 { restartDelay = 1 }
+        let delay = restartDelay
+        restartDelay = min(restartDelay * 2, 30)
+        Task {
+            try? await Task.sleep(for: .seconds(delay))
+            guard !self.stopped, !self.stream.isRunning else { return }
+            self.startStream()
+            self.requestSnapshot(after: 0.2)
+        }
+    }
+
+    /// Debounced: bursts of layout events lead to one snapshot.
+    func requestSnapshot(after delay: TimeInterval) {
+        guard !stopped else { return }
+        if snapshotTask != nil {
+            snapshotPending = true
+            return
+        }
+        snapshotTask = Task {
+            if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+            await takeSnapshot()
+            snapshotTask = nil
+            if snapshotPending {
+                snapshotPending = false
+                requestSnapshot(after: 0.4)
+            }
+        }
+    }
+
+    private func takeSnapshot() async {
+        // Another host may be a network away.
+        let timeout: TimeInterval = host == nil ? 8 : 15
+        do {
+            let data = try await cli.run(["do", "-", "--json"], stdin: Data(RexScripts.snapshot.utf8), timeout: timeout)
+            let snapshot = try RexParser.parseSnapshot(data)
+            guard !stopped else { return }
+            model.apply(snapshot: snapshot)
+            connection = .connected
+            let first = !loaded
+            loaded = true
+            monitor?.linkUpdated(self, first: first)
+        } catch {
+            guard !stopped else { return }
+            model.clear()
+            connection = .offline(error.localizedDescription)
+            monitor?.linkUpdated(self, first: false)
+        }
     }
 }
