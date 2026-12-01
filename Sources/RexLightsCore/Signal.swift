@@ -1,0 +1,67 @@
+import Foundation
+
+/// What a light shows. Lower raw value = more urgent.
+public enum Signal: Int, Sendable, Comparable, CaseIterable {
+    /// Blocked: waiting on permission, an answer, or a login.
+    case needsYou = 0
+    /// Failed and stopped, not yet looked at.
+    case failed
+    /// Running.
+    case working
+    /// Finished recently and not yet looked at.
+    case finished
+    /// Idle, or a finished/failed result that has been seen or has gone stale.
+    case resting
+
+    public static func < (lhs: Signal, rhs: Signal) -> Bool { lhs.rawValue < rhs.rawValue }
+}
+
+/// Turns a record's state into a signal, fading old `done`/`error` results.
+///
+/// The protocol keeps `done` and `error` records until the terminal decides to
+/// drop them, so a result from days ago would otherwise glow forever.
+public struct SignalPolicy: Sendable {
+    public var freshDone: TimeInterval
+    public var freshError: TimeInterval
+
+    public init(freshDone: TimeInterval = 30 * 60, freshError: TimeInterval = 2 * 60 * 60) {
+        self.freshDone = freshDone
+        self.freshError = freshError
+    }
+
+    /// - Parameter acknowledgedAt: the `updatedAt` of the record the user last
+    ///   looked at for this agent. A record no newer than that counts as seen.
+    public func signal(for agent: Agent, now: Date, acknowledgedAt: Date?) -> Signal {
+        switch agent.state {
+        case .blocked:
+            return .needsYou
+        case .working:
+            return .working
+        case .idle:
+            return .resting
+        case .done:
+            return isUnseen(agent, now: now, acknowledgedAt: acknowledgedAt, window: freshDone) ? .finished : .resting
+        case .error:
+            return isUnseen(agent, now: now, acknowledgedAt: acknowledgedAt, window: freshError) ? .failed : .resting
+        }
+    }
+
+    private func isUnseen(_ agent: Agent, now: Date, acknowledgedAt: Date?, window: TimeInterval) -> Bool {
+        guard let updated = agent.updatedAt else {
+            // No timestamp: fresh unless explicitly acknowledged.
+            return acknowledgedAt == nil
+        }
+        if let ack = acknowledgedAt, updated <= ack { return false }
+        return now.timeIntervalSince(updated) < window
+    }
+}
+
+/// Decides when a result counts as seen without the user clicking it.
+public enum SeenRules {
+    /// Finished or failed agents in the tab on screen count as seen while
+    /// Rex is the frontmost app: the user is looking right at them.
+    public static func seen(agents: [Agent], visibleWindowID: String?, rexIsFrontmost: Bool) -> [Agent] {
+        guard rexIsFrontmost, let visibleWindowID else { return [] }
+        return agents.filter { $0.windowID == visibleWindowID && ($0.state == .done || $0.state == .error) }
+    }
+}

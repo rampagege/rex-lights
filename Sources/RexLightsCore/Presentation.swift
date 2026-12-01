@@ -1,0 +1,128 @@
+import CoreGraphics
+import Foundation
+
+/// How long each light is.
+public enum LEDSizing {
+    /// Lights are `maxLength` long until there are more than `fullCount` of
+    /// them; after that they shrink to keep the bar about the same length,
+    /// but never below `minLength`.
+    public static func length(count: Int, minLength: Double, maxLength: Double, fullCount: Int = 8) -> Double {
+        let upper = max(maxLength, 1)
+        let lower = min(max(minLength, 1), upper)
+        guard count > fullCount else { return upper }
+        let budget = upper * Double(fullCount)
+        return min(upper, max(lower, budget / Double(count)))
+    }
+}
+
+/// The menu bar icon's counts: one colored segment per state that has any
+/// agents, most urgent first. Failed and just-finished only show up when
+/// present; idle can be left out (when the bar hides idle agents).
+public enum MenuBarSummary {
+    public struct Segment: Equatable, Sendable {
+        public let signal: Signal
+        public let count: Int
+
+        public init(signal: Signal, count: Int) {
+            self.signal = signal
+            self.count = count
+        }
+    }
+
+    public static func segments(counts: [Signal: Int], showIdle: Bool) -> [Segment] {
+        let order: [Signal] = [.needsYou, .failed, .working, .finished, .resting]
+        return order.compactMap { signal in
+            guard signal != .resting || showIdle, let n = counts[signal], n > 0 else { return nil }
+            return Segment(signal: signal, count: n)
+        }
+    }
+}
+
+/// Picks which agents the caption cycles through.
+public enum CaptionPicker {
+    /// Agents worth a caption, most urgent first. When any agent needs the
+    /// user, only those are shown, so the request isn't drowned out. Within a
+    /// signal, the most recently updated comes first.
+    public static func candidates(_ items: [(agent: Agent, signal: Signal)]) -> [Agent] {
+        let active = items.filter { $0.signal != .resting }
+        let pool = active.contains { $0.signal == .needsYou }
+            ? active.filter { $0.signal == .needsYou }
+            : active
+        return pool.sorted { a, b in
+            if a.signal != b.signal { return a.signal < b.signal }
+            return (a.agent.updatedAt ?? .distantPast) > (b.agent.updatedAt ?? .distantPast)
+        }.map(\.agent)
+    }
+}
+
+/// What the user can adjust about the bar. Lengths are in points at 100%.
+public struct BarLayout: Equatable, Sendable {
+    public var ledMinLength: CGFloat
+    public var ledMaxLength: CGFloat
+    public var separators: Bool
+    public var caption: Bool
+    public var captionWidth: CGFloat
+    /// The lights' thickness.
+    public var ledHeight: CGFloat = 6
+    /// Multiplies every size, text included.
+    public var scale: CGFloat = 1
+
+    public init(
+        ledMinLength: CGFloat, ledMaxLength: CGFloat, separators: Bool, caption: Bool, captionWidth: CGFloat,
+        ledHeight: CGFloat = 6, scale: CGFloat = 1
+    ) {
+        self.ledMinLength = ledMinLength
+        self.ledMaxLength = ledMaxLength
+        self.separators = separators
+        self.caption = caption
+        self.captionWidth = captionWidth
+        self.ledHeight = ledHeight
+        self.scale = scale
+    }
+
+    public var metrics: BarMetrics { BarMetrics(self) }
+
+    /// A light's length for `count` lights, scaled.
+    public func ledLength(count: Int) -> CGFloat {
+        CGFloat(LEDSizing.length(count: count, minLength: Double(ledMinLength), maxLength: Double(ledMaxLength))) * scale
+    }
+
+    /// The gap before a light, wider between sessions when separators are on.
+    public func gap(sameSession: Bool) -> CGFloat {
+        sameSession || !separators ? metrics.ledGap : metrics.sessionGap
+    }
+}
+
+/// The bar's measurements for a layout, scale applied. Everything follows the
+/// lights' thickness, so thick lights get a taller capsule, wider gaps and a
+/// bigger glow; at the defaults (6 pt, 100%) this is the original bar.
+public struct BarMetrics: Equatable, Sendable {
+    public let ledHeight: CGFloat
+    public let capsuleHeight: CGFloat
+    /// Room around the capsule for the lights' glow.
+    public let glowPad: CGFloat
+    public let glowRadius: CGFloat
+    public let hPad: CGFloat
+    public let ledGap: CGFloat
+    public let sessionGap: CGFloat
+    public let captionGap: CGFloat
+    public let fontSize: CGFloat
+    public let hitSlop: CGFloat
+
+    public init(_ layout: BarLayout) {
+        let s = layout.scale
+        let led = layout.ledHeight
+        let capsule = max(18, led + 12)
+        let glow = max(5, led * 0.8)
+        ledHeight = led * s
+        capsuleHeight = capsule * s
+        glowRadius = glow * s
+        glowPad = max(8, glow + 3) * s
+        hPad = ((capsule - led) / 2 + 3) * s
+        ledGap = max(5, led * 0.8) * s
+        sessionGap = (max(5, led * 0.8) + 8) * s
+        captionGap = 10 * s
+        fontSize = 11 * s
+        hitSlop = 3 * s
+    }
+}

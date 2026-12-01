@@ -1,0 +1,167 @@
+import AppKit
+import RexLightsCore
+
+@MainActor
+final class LightBarController: NSObject, NSWindowDelegate {
+    private let panel = FloatingPanel(size: NSSize(width: 60, height: 34))
+    private let bar = LightBarView(frame: NSRect(x: 0, y: 0, width: 60, height: 34))
+    private let monitor: AgentMonitor
+    private let settings: AppSettings
+    private let popover: AgentPopover
+    private let position = PanelPosition(key: "barOrigin")
+    private var isResizing = false
+
+    private var captionIndex = 0
+    private var captionTimer: Timer?
+    private var captionAgentID: String?
+
+    init(monitor: AgentMonitor, settings: AppSettings, menuProvider: @escaping () -> NSMenu) {
+        self.monitor = monitor
+        self.settings = settings
+        self.popover = AgentPopover(monitor: monitor) { agent in monitor.jump(to: agent) }
+        super.init()
+
+        panel.contentView = bar
+        panel.delegate = self
+
+        bar.onSelect = { [weak self] agent in
+            self?.popover.close()
+            self?.monitor.jump(to: agent)
+        }
+        bar.onClickBackground = { [weak self] in self?.showPopover() }
+        bar.onHover = { [weak self] inside in
+            guard let self else { return }
+            popover.hoverChanged(inside, view: bar) { [weak self] in self?.bar.capsuleFrame ?? .zero }
+        }
+        bar.menuProvider = menuProvider
+        bar.onContextMenu = { [weak self] open in self?.popover.contextMenu(open: open) }
+
+        // Back where it was, at the size it had, then resized from there.
+        position.restore(panel) { panel in
+            // Top center of the main screen, just under the menu bar.
+            let screen = NSScreen.main?.visibleFrame ?? .zero
+            return NSPoint(x: screen.midX - panel.frame.width / 2, y: screen.maxY - panel.frame.height - 2)
+        }
+        update()
+        applyVisibility()
+    }
+
+    // MARK: Updates
+
+    private var layout: BarLayout {
+        BarLayout(
+            ledMinLength: CGFloat(settings.ledMinLength),
+            ledMaxLength: CGFloat(settings.ledMaxLength),
+            separators: settings.separatorsVisible,
+            caption: settings.captionVisible,
+            captionWidth: CGFloat(settings.captionWidth),
+            ledHeight: CGFloat(settings.ledHeight),
+            scale: CGFloat(settings.barScale)
+        )
+    }
+
+    func update() {
+        let items = monitor.visibleAgents.map { LightBarView.Item(agent: $0, signal: monitor.signal(for: $0)) }
+        let layout = self.layout
+        resize(to: LightBarView.preferredSize(for: items, layout: layout))
+        bar.update(items: items, offline: monitor.isOffline, layout: layout, caption: layout.caption ? captionText() : nil)
+        scheduleCaptionRotation()
+    }
+
+    func applyVisibility() {
+        if settings.barVisible {
+            panel.orderFrontRegardless()
+        } else {
+            popover.close()
+            panel.orderOut(nil)
+        }
+    }
+
+    func resetPosition() {
+        guard let screen = NSScreen.main?.visibleFrame else { return }
+        panel.setFrameOrigin(NSPoint(x: screen.midX - panel.frame.width / 2, y: screen.maxY - panel.frame.height - 2))
+        position.save(panel)
+    }
+
+    /// Resizes around the edge the bar is closest to, so a bar parked at the
+    /// right edge of the screen grows to the left.
+    private func resize(to size: NSSize) {
+        var frame = panel.frame
+        guard frame.size != size else { return }
+        let screen = (panel.screen ?? NSScreen.main)?.visibleFrame ?? frame
+        let relative = (frame.midX - screen.minX) / max(screen.width, 1)
+        let newX: CGFloat
+        if relative < 1.0 / 3 {
+            newX = frame.minX
+        } else if relative > 2.0 / 3 {
+            newX = frame.maxX - size.width
+        } else {
+            newX = frame.midX - size.width / 2
+        }
+        // Keep the top edge fixed, and the whole bar on its screen.
+        let top = NSPoint(x: frame.midX, y: frame.maxY - 1)
+        frame = ScreenFit.clamp(NSRect(x: newX, y: frame.maxY - size.height, width: size.width, height: size.height), anchor: top)
+        isResizing = true
+        panel.setFrame(frame, display: true, animate: false)
+        isResizing = false
+        bar.frame = NSRect(origin: .zero, size: size)
+    }
+
+    func windowDidMove(_ notification: Notification) {
+        guard !isResizing else { return }
+        position.save(panel)
+    }
+
+    private func showPopover() {
+        popover.show(from: bar) { [weak self] in self?.bar.capsuleFrame ?? .zero }
+    }
+
+    // MARK: Caption
+
+    private func captionCandidates() -> [Agent] {
+        CaptionPicker.candidates(monitor.agents.map { (agent: $0, signal: monitor.signal(for: $0)) })
+    }
+
+    /// The caption for the current rotation slot. Sticks with the agent it
+    /// showed last as long as that agent is still a candidate.
+    private func captionText() -> NSAttributedString {
+        let candidates = captionCandidates()
+        guard !candidates.isEmpty else {
+            captionAgentID = nil
+            return CaptionLayer.string(for: nil, signal: nil, connection: monitor.connection)
+        }
+        if let id = captionAgentID, let index = candidates.firstIndex(where: { $0.id == id }) {
+            captionIndex = index
+        } else {
+            captionIndex = 0
+        }
+        let agent = candidates[captionIndex]
+        captionAgentID = agent.id
+        return CaptionLayer.string(for: agent, signal: monitor.signal(for: agent), connection: monitor.connection)
+    }
+
+    /// Moves to the next candidate after the current caption has had time to
+    /// scroll through once (at least five seconds).
+    private func scheduleCaptionRotation() {
+        guard settings.captionVisible, settings.barVisible, captionCandidates().count > 1 else {
+            captionTimer?.invalidate()
+            captionTimer = nil
+            return
+        }
+        guard captionTimer == nil else { return }
+        let delay = max(5, bar.captionCycleDuration + 0.5)
+        captionTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.rotateCaption() }
+        }
+    }
+
+    private func rotateCaption() {
+        captionTimer = nil
+        let candidates = captionCandidates()
+        if !candidates.isEmpty {
+            let current = candidates.firstIndex { $0.id == captionAgentID } ?? -1
+            captionAgentID = candidates[(current + 1) % candidates.count].id
+        }
+        update()
+    }
+}

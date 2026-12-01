@@ -1,0 +1,166 @@
+import Foundation
+
+/// A program's state as reported through the Program Status Protocol (OSC 7501).
+public enum AgentState: String, Sendable, CaseIterable {
+    case idle, working, done, blocked, error
+}
+
+/// What a `blocked` program is waiting for.
+public enum BlockedKind: String, Sendable {
+    case permission, question, auth
+}
+
+/// One OSC 7501 record held by a terminal. `id` is empty for the root record.
+public struct StatusRecord: Sendable, Equatable {
+    public var id: String
+    public var state: AgentState
+    public var app: String?
+    public var title: String?
+    public var msg: String?
+    public var kind: BlockedKind?
+    public var progress: Int?
+    public var updatedAt: Date?
+
+    public init(
+        id: String = "",
+        state: AgentState,
+        app: String? = nil,
+        title: String? = nil,
+        msg: String? = nil,
+        kind: BlockedKind? = nil,
+        progress: Int? = nil,
+        updatedAt: Date? = nil
+    ) {
+        self.id = id
+        self.state = state
+        self.app = app
+        self.title = title
+        self.msg = msg
+        self.kind = kind
+        self.progress = progress
+        self.updatedAt = updatedAt
+    }
+}
+
+public struct SessionInfo: Sendable, Equatable {
+    public var id: String
+    public var label: String?
+    /// Position in `session.list`, used to keep lights in a stable order.
+    public var order: Int
+
+    public init(id: String, label: String?, order: Int) {
+        self.id = id
+        self.label = label
+        self.order = order
+    }
+}
+
+public struct WindowInfo: Sendable, Equatable {
+    public var id: String
+    public var label: String?
+    /// One-based tab position inside its session.
+    public var index: Int
+
+    public init(id: String, label: String?, index: Int) {
+        self.id = id
+        self.label = label
+        self.index = index
+    }
+}
+
+public struct BlockInfo: Sendable, Equatable {
+    public var id: String
+    public var sessionID: String
+    public var windowID: String?
+    public var terminalTitle: String?
+    public var records: [String: StatusRecord]
+
+    public init(
+        id: String,
+        sessionID: String,
+        windowID: String? = nil,
+        terminalTitle: String? = nil,
+        records: [String: StatusRecord] = [:]
+    ) {
+        self.id = id
+        self.sessionID = sessionID
+        self.windowID = windowID
+        self.terminalTitle = terminalTitle
+        self.records = records
+    }
+}
+
+public struct RexSnapshot: Sendable, Equatable {
+    public var sessions: [SessionInfo]
+    public var windows: [WindowInfo]
+    public var blocks: [BlockInfo]
+
+    public init(sessions: [SessionInfo], windows: [WindowInfo], blocks: [BlockInfo]) {
+        self.sessions = sessions
+        self.windows = windows
+        self.blocks = blocks
+    }
+}
+
+/// The subset of `rex events --all --json` that matters to the lights.
+public enum RexEvent: Sendable, Equatable {
+    case statusChanged(sessionID: String, blockID: String, record: StatusRecord)
+    case statusRemoved(sessionID: String, blockID: String, ids: [String])
+    case titleChanged(sessionID: String, blockID: String, title: String)
+    case blockClosed(sessionID: String, blockID: String)
+    case activeWindowChanged(sessionID: String, windowID: String)
+    /// A client resized the terminal, which Rex.app does whenever it puts a
+    /// terminal on screen (tab switch or session switch).
+    case blockShown(sessionID: String, blockID: String)
+    /// Sessions, windows or layout changed; a fresh snapshot is needed.
+    case structural
+    case ignored
+}
+
+/// One light: a single status record in a single terminal.
+public struct Agent: Identifiable, Sendable, Equatable {
+    public var id: String { "\(blockID)#\(recordID)" }
+    public var sessionID: String
+    public var sessionLabel: String
+    public var windowID: String?
+    public var windowIndex: Int?
+    public var blockID: String
+    public var recordID: String
+    public var state: AgentState
+    public var app: String?
+    public var title: String
+    public var msg: String?
+    public var kind: BlockedKind?
+    public var progress: Int?
+    public var updatedAt: Date?
+
+    public init(
+        sessionID: String,
+        sessionLabel: String,
+        windowID: String?,
+        windowIndex: Int?,
+        blockID: String,
+        recordID: String,
+        state: AgentState,
+        app: String?,
+        title: String,
+        msg: String?,
+        kind: BlockedKind?,
+        progress: Int?,
+        updatedAt: Date?
+    ) {
+        self.sessionID = sessionID
+        self.sessionLabel = sessionLabel
+        self.windowID = windowID
+        self.windowIndex = windowIndex
+        self.blockID = blockID
+        self.recordID = recordID
+        self.state = state
+        self.app = app
+        self.title = title
+        self.msg = msg
+        self.kind = kind
+        self.progress = progress
+        self.updatedAt = updatedAt
+    }
+}

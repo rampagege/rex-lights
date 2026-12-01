@@ -1,0 +1,122 @@
+# Rex Lights
+
+macOS 悬浮长条灯 + 桌面宠物 + 菜单栏图标，实时显示 [Rex](https://www.superlogical.com/rex) 里每个 agent 的工作状态。
+
+界面默认跟随系统（中文系统显示中文，其他显示英文），也可以在 设置 → 通用 → 语言 里切换，立即生效；MCP 也跟着这个设置。
+文案都在代码里成对写（`L("English", "中文")`），测试时可用 `REXLIGHTS_LANG=en|zh` 强制语言。
+
+```
+╭────────────────────────────────────╮
+│ ▬ ▬ ▬ ▬ ▬ │ ▬ │ ▬                  │   一颗灯 = 一个 agent，竖线分隔不同 session
+╰────────────────────────────────────╯
+```
+
+| 灯 | 含义 |
+| --- | --- |
+| 🟠 琥珀色闪烁 | **等你**：要授权 / 要回答 / 要登录（`blocked`） |
+| 🔴 红色呼吸 | 出错了（`error`，2 小时内且没看过） |
+| 🔵 蓝色流光 | 工作中（`working`，有进度时显示进度条） |
+| 🟢 绿色常亮 | 刚完成（`done`，30 分钟内且没看过） |
+| ⚪ 暗灰 | 空闲，或已经看过的结果（「全部标为已看」会显示还有几个没看） |
+
+## 三种形态（都可在设置里单独开关）
+
+- **灯条**：一颗灯一个 agent。可调整体大小（75%–200%，含字幕文字）、灯珠宽度范围（agent 多时自动变窄）和高度（越高灯条越粗），会话分隔符可开关
+- **字幕**：灯条右侧滚动显示最要紧 agent 的状态、标题和最新消息；有人等你时只轮播等你的那些
+- **菜单栏图标**：按状态计数——彩色底上写数量：等你（琥珀）、运行中（蓝）、闲置（灰），出错（红）和刚完成（绿）有才出现；断线时显示红框「?」
+- **桌面宠物**：表情跟着最要紧的状态变——睡觉 / 干活 / 跳着喊 ! / 出错 / 开心 / 离线；点它直接跳到最需要你的 agent。
+  内置「灯团」，自带一只 SVG「橘猫」，也可以自己做（见下文）
+
+## 用法
+
+- **悬停**灯条或宠物：展开详情列表（标题、session、Tab、最新消息、多久之前）
+- **点一颗灯**或列表里一行：跳到 Rex 里那个 pane
+- **拖动**：随便放，位置会记住；灯条在屏幕左/右侧时向内侧伸缩
+- **右键**灯条/宠物或点菜单栏图标：快速开关、全部标为已看、设置…（⌘,）
+
+**什么算"看过"**（绿灯/红灯随之变暗）：
+- 在 Rex 里切到它所在的 Tab 或 session（靠 Rex 显示终端时的 `size_changed` 事件判断）
+- 它在你正看着的 Tab 里完成（Rex 在前台时）
+- 点它的灯 / 列表行，或菜单"全部标为已看"
+- 超过"绿灯保持"时长（默认 30 分钟，可调）
+
+## 自定义宠物
+
+宠物包就是一个文件夹：`~/Library/Application Support/Rex Lights/pets/<名字>/`，里面放 `pet.json` 和图片（SVG / PNG / GIF / JPG）。
+改了文件宠物立刻更新；格式说明在同一个文件夹的 `README.md`，「橘猫」可以当模板。设置 → 宠物 里选择、调大小。
+
+```json
+{ "size": 80, "moods": {
+    "sleeping": { "frames": ["sleeping-1.svg", "sleeping-2.svg"], "fps": 1.5 },
+    "needsYou": { "frames": ["alert.svg"], "motion": "hop" },
+    "working": "working.gif" } }
+```
+
+六种表情 `sleeping / working / needsYou / failed / happy / offline`，没画的借用 `sleeping`；
+App 会叠加整体动作（呼吸 / 晃 / 跳 / 抖 / 弹），所以一张静态图也会动。
+
+### 用 MCP 让 Claude 画
+
+同一个程序带一个 stdio MCP server（设置里有「复制 MCP 安装命令」）：
+
+```sh
+claude mcp add --scope user rex-lights -- "/path/to/Rex Lights.app/Contents/MacOS/RexLights" mcp
+```
+
+然后直接说「给我画一只柴犬当桌面宠物」。工具：
+
+| 工具 | 作用 |
+| --- | --- |
+| `pet_list` | 列出宠物和当前用的哪只 |
+| `pet_get` | 读 pet.json 和文件（可带 SVG 源码） |
+| `pet_save` | 校验后原子写入，旧版移到 `_Archive/`，默认立即切换，返回六种表情预览图 |
+| `pet_use` | 切换宠物 |
+| `pet_preview` | 渲染预览图（每格左浅右深两种背景） |
+
+不用 MCP 也行：`RexLights pet-preview 名字 out.png` 渲染预览，`REXLIGHTS_PETS_DIR` 可以换宠物文件夹（测试用）。
+
+> 跳到**其他 session** 需要在 Rex 设置 → General 打开 **Remote Control**。
+> 不开的话只能聚焦 pane、把 Rex 调到前台，列表底部会有提示。
+
+## 构建
+
+需要 Xcode（Swift 6）和 macOS 14+。
+
+```sh
+scripts/build-app.sh            # 生成 build/Rex Lights.app
+scripts/build-app.sh --install  # 复制到 ~/Applications 并启动
+swift test                      # 单元测试
+scripts/mcp-smoke.py            # MCP 冒烟测试（临时宠物文件夹、英文模式，不动你的宠物）
+```
+
+## 原理
+
+Rex 实现了 [Program Status Protocol（OSC 7501）](https://www.superlogical.com/rex/docs/build/program-status)，
+Claude Code、Codex 等程序会通过它上报 `idle / working / blocked / done / error`。
+
+- 启动时用一个 Lua 脚本（`rex do -`）一次性拉取所有 session、Tab、终端的状态记录
+- 之后用 `rex events --all --json` 实时接收 `program_status_changed / removed` 等事件
+- 每 20 秒再拉一次快照兜底；server 断开会自动重连（不会替你启动 server）
+- 灯的动画全部跑在 Core Animation 上，常驻时 CPU 约 0%
+
+任何程序都能点亮一颗灯：
+
+```sh
+printf '\e]7501;state=working:app=my-script:msg=%s\e\\' "$(printf 'Syncing' | base64)"
+```
+
+找不到 `rex` 时，可以手动指定路径：
+
+```sh
+defaults write dev.rexlights.RexLights rexPath /path/to/rex
+```
+
+## 代码结构
+
+```
+Sources/RexLightsCore/   纯逻辑，有测试：事件/快照解析、状态模型、灯色策略、宠物包格式与存储、示例橘猫
+Sources/RexLights/       App：CLI 封装、AgentMonitor、灯条 + 字幕（CALayer）、宠物（CALayer，含皮肤与热加载）、MCP server、悬停列表与设置（SwiftUI）、菜单栏
+scripts/build-app.sh     打包 .app（ad-hoc 签名，LSUIElement 无 Dock 图标）
+```
+
+调试用：`.build/debug/RexLights --render-preview DIR` 把详情列表、灯条、各宠物的各表情、设置页渲染成 PNG。

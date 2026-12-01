@@ -1,0 +1,125 @@
+import Foundation
+
+/// Everything known about the Rex server's program status records.
+///
+/// Built from a snapshot and kept current by events.
+public struct RexModel: Sendable, Equatable {
+    public private(set) var sessions: [String: SessionInfo] = [:]
+    public private(set) var windows: [String: WindowInfo] = [:]
+    public private(set) var blocks: [String: BlockInfo] = [:]
+
+    public init() {}
+
+    /// Replaces the model with a snapshot, keeping any record an event has
+    /// already made newer than the snapshot's copy of it.
+    public mutating func apply(snapshot: RexSnapshot) {
+        var newBlocks: [String: BlockInfo] = [:]
+        for var block in snapshot.blocks {
+            if let old = blocks[block.id] {
+                for (rid, oldRecord) in old.records {
+                    if let fresh = block.records[rid],
+                       let oldAt = oldRecord.updatedAt, let freshAt = fresh.updatedAt,
+                       oldAt > freshAt {
+                        block.records[rid] = oldRecord
+                    }
+                }
+            }
+            newBlocks[block.id] = block
+        }
+        sessions = Dictionary(snapshot.sessions.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        windows = Dictionary(snapshot.windows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        blocks = newBlocks
+    }
+
+    public mutating func clear() {
+        sessions = [:]
+        windows = [:]
+        blocks = [:]
+    }
+
+    /// Applies an event.
+    /// - Returns: `true` when the event refers to something the model doesn't
+    ///   know yet and a fresh snapshot should be fetched.
+    @discardableResult
+    public mutating func apply(_ event: RexEvent) -> Bool {
+        switch event {
+        case let .statusChanged(sessionID, blockID, record):
+            var needsSnapshot = false
+            if blocks[blockID] == nil {
+                blocks[blockID] = BlockInfo(id: blockID, sessionID: sessionID)
+                needsSnapshot = true
+            }
+            blocks[blockID]?.records[record.id] = record
+            return needsSnapshot || sessions[sessionID] == nil
+
+        case let .statusRemoved(_, blockID, ids):
+            guard var block = blocks[blockID] else { return false }
+            for id in ids {
+                block.records[id] = nil
+                if !id.isEmpty {
+                    // Clearing a record clears every record beneath it.
+                    for key in block.records.keys where key.hasPrefix(id + "/") {
+                        block.records[key] = nil
+                    }
+                }
+            }
+            blocks[blockID] = block
+            return false
+
+        case let .titleChanged(_, blockID, title):
+            guard blocks[blockID] != nil else { return true }
+            blocks[blockID]?.terminalTitle = title.isEmpty ? nil : title
+            return false
+
+        case let .blockClosed(_, blockID):
+            blocks[blockID] = nil
+            return false
+
+        case .structural:
+            return true
+
+        case .activeWindowChanged, .blockShown, .ignored:
+            return false
+        }
+    }
+
+    /// Every record as a light, in a stable order: by session, then by block
+    /// (block IDs are time-ordered UUIDv7s), then by record id.
+    public func agents() -> [Agent] {
+        let orderedBlocks = blocks.values.sorted { a, b in
+            let oa = sessions[a.sessionID]?.order ?? Int.max
+            let ob = sessions[b.sessionID]?.order ?? Int.max
+            if oa != ob { return oa < ob }
+            if a.sessionID != b.sessionID { return a.sessionID < b.sessionID }
+            return a.id < b.id
+        }
+
+        var result: [Agent] = []
+        for block in orderedBlocks {
+            let session = sessions[block.sessionID]
+            let window = block.windowID.flatMap { windows[$0] }
+            let sessionLabel = session?.label ?? "Session"
+            for record in block.records.values.sorted(by: { $0.id < $1.id }) {
+                let title = RexParser.cleanTitle(record.title)
+                    ?? (record.id.isEmpty ? RexParser.cleanTitle(block.terminalTitle) : record.id)
+                    ?? sessionLabel
+                result.append(Agent(
+                    sessionID: block.sessionID,
+                    sessionLabel: sessionLabel,
+                    windowID: block.windowID,
+                    windowIndex: window?.index,
+                    blockID: block.id,
+                    recordID: record.id,
+                    state: record.state,
+                    app: record.app,
+                    title: title,
+                    msg: record.msg,
+                    kind: record.kind,
+                    progress: record.progress,
+                    updatedAt: record.updatedAt
+                ))
+            }
+        }
+        return result
+    }
+}
