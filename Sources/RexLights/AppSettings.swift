@@ -111,7 +111,8 @@ final class AppSettings {
         language = LanguageChoice(rawValue: defaults.string(forKey: "language") ?? "") ?? .system
         barVisible = defaults.object(forKey: "barVisible") as? Bool ?? true
         petVisible = defaults.object(forKey: "petVisible") as? Bool ?? true
-        captionVisible = defaults.object(forKey: "captionVisible") as? Bool ?? true
+        // Hidden until opened with the toggle on the bar.
+        captionVisible = defaults.object(forKey: "captionVisible") as? Bool ?? false
         petPack = defaults.string(forKey: "petPack") ?? BuiltinPets.defaultPet.id
         petScale = defaults.object(forKey: "petScale") as? Double ?? 1
         ledMaxLength = defaults.object(forKey: "ledMaxLength") as? Double ?? 20

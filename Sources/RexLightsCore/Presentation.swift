@@ -68,10 +68,13 @@ public struct BarLayout: Equatable, Sendable {
     public var scale: CGFloat = 1
     /// A round button at the right end that opens every agent's screen.
     public var overviewButton = false
+    /// Room right after the lights for the button that shows or hides the
+    /// caption (drawn only while the pointer is on the bar).
+    public var captionToggle = false
 
     public init(
         ledMinLength: CGFloat, ledMaxLength: CGFloat, separators: Bool, caption: Bool, captionWidth: CGFloat,
-        ledHeight: CGFloat = 6, scale: CGFloat = 1, overviewButton: Bool = false
+        ledHeight: CGFloat = 6, scale: CGFloat = 1, overviewButton: Bool = false, captionToggle: Bool = false
     ) {
         self.ledMinLength = ledMinLength
         self.ledMaxLength = ledMaxLength
@@ -81,6 +84,7 @@ public struct BarLayout: Equatable, Sendable {
         self.ledHeight = ledHeight
         self.scale = scale
         self.overviewButton = overviewButton
+        self.captionToggle = captionToggle
     }
 
     public var metrics: BarMetrics { BarMetrics(self) }
@@ -116,6 +120,9 @@ public struct BarMetrics: Equatable, Sendable {
     public let buttonSize: CGFloat
     public let buttonInset: CGFloat
     public let buttonGap: CGFloat
+    /// The caption toggle: a circle `toggleSize` wide, `toggleGap` after the lights.
+    public let toggleSize: CGFloat
+    public let toggleGap: CGFloat
 
     public init(_ layout: BarLayout) {
         let s = layout.scale
@@ -135,5 +142,7 @@ public struct BarMetrics: Equatable, Sendable {
         buttonInset = 2 * s
         buttonSize = (capsule - 4) * s
         buttonGap = 9 * s
+        toggleSize = (capsule - 6) * s
+        toggleGap = 6 * s
     }
 }

@@ -171,7 +171,8 @@ final class PreviewRenderer: NSObject, NSApplicationDelegate {
         )
         let layouts = [
             BarLayout(ledMinLength: 8, ledMaxLength: 20, separators: true, caption: true, captionWidth: 240),
-            BarLayout(ledMinLength: 8, ledMaxLength: 20, separators: true, caption: true, captionWidth: 240, overviewButton: true),
+            BarLayout(ledMinLength: 8, ledMaxLength: 20, separators: true, caption: true, captionWidth: 240, overviewButton: true, captionToggle: true),
+            BarLayout(ledMinLength: 8, ledMaxLength: 20, separators: true, caption: false, captionWidth: 240, overviewButton: true, captionToggle: true),
             BarLayout(ledMinLength: 8, ledMaxLength: 20, separators: false, caption: false, captionWidth: 240, overviewButton: true),
             BarLayout(ledMinLength: 8, ledMaxLength: 20, separators: true, caption: true, captionWidth: 240, scale: 1.5, overviewButton: true),
             BarLayout(ledMinLength: 8, ledMaxLength: 20, separators: false, caption: false, captionWidth: 240),
@@ -185,6 +186,8 @@ final class PreviewRenderer: NSObject, NSApplicationDelegate {
         for layout in layouts {
             let view = LightBarView(frame: NSRect(origin: .zero, size: LightBarView.preferredSize(for: items, layout: layout)))
             view.update(items: items, offline: monitor.isOffline, layout: layout, caption: caption)
+            // Show the bar as the pointer finds it, toggle included.
+            if layout.captionToggle { view.revealControlsForPreview() }
             views.append(view)
             capsules.append(view.capsuleFrame)
         }

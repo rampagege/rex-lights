@@ -17,6 +17,8 @@ final class LightBarView: NSView, NSViewToolTipOwner {
         case caption
         /// The overview button.
         case overviewButton
+        /// The button that shows or hides the caption.
+        case captionToggle
         /// Padding and gaps: keeps whatever was shown, so moving from a light
         /// down to its preview doesn't switch the preview away.
         case none
@@ -25,8 +27,11 @@ final class LightBarView: NSView, NSViewToolTipOwner {
     var onSelect: ((Agent) -> Void)?
     var onClickBackground: (() -> Void)?
     var onOverview: (() -> Void)?
+    var onToggleCaption: (() -> Void)?
     /// The overview button's tooltip.
     var overviewHint = ""
+    /// The caption toggle's tooltip ("Show captions" or "Hide captions").
+    var captionHint = ""
     var onHover: ((Bool) -> Void)?
     var onHoverTarget: ((HoverTarget) -> Void)?
     var menuProvider: (() -> NSMenu)?
@@ -47,6 +52,11 @@ final class LightBarView: NSView, NSViewToolTipOwner {
     private let buttonIcon = CAShapeLayer()
     /// Where a click opens the overview: from the divider to the capsule's end.
     private var buttonHitRect: NSRect?
+    private let toggleBack = CALayer()
+    private let toggleIcon = CAShapeLayer()
+    private var toggleHitRect: NSRect?
+    /// The pointer is somewhere on the bar: the caption toggle shows.
+    private var barHovered = false
 
     private var mouseDownPoint: NSPoint?
     private var didDrag = false
@@ -86,6 +96,16 @@ final class LightBarView: NSView, NSViewToolTipOwner {
             ledHost.layer?.addSublayer(layer)
         }
         applyButtonHighlight(animated: false)
+
+        toggleIcon.fillColor = nil
+        toggleIcon.strokeColor = NSColor.white.cgColor
+        toggleIcon.lineCap = .round
+        toggleIcon.lineJoin = .round
+        for layer in [toggleBack, toggleIcon] {
+            layer.isHidden = true
+            ledHost.layer?.addSublayer(layer)
+        }
+        applyToggleVisibility(animated: false)
     }
 
     required init?(coder: NSCoder) {
@@ -115,6 +135,7 @@ final class LightBarView: NSView, NSViewToolTipOwner {
     private static func capsuleWidth(for items: [Item], layout: BarLayout) -> CGFloat {
         let m = layout.metrics
         var width = m.hPad * 2 + lightsWidth(for: items, layout: layout)
+        if layout.captionToggle { width += m.toggleGap + m.toggleSize }
         if layout.caption { width += m.captionGap + layout.captionWidth * layout.scale }
         // The button takes the right padding's place.
         if layout.overviewButton { width += m.buttonGap + m.buttonSize + m.buttonInset - m.hPad }
@@ -210,7 +231,10 @@ final class LightBarView: NSView, NSViewToolTipOwner {
 
         CATransaction.commit()
 
-        // Caption, right of the lights.
+        removeAllToolTips()
+        x = layoutToggle(after: x, in: capsule, layout: layout)
+
+        // Caption, right of the lights (and the toggle).
         captionMinX = layout.caption ? x + m.captionGap / 2 : nil
         caption.isHidden = !layout.caption
         if layout.caption, let captionText {
@@ -234,13 +258,14 @@ final class LightBarView: NSView, NSViewToolTipOwner {
 
     // MARK: Overview button
 
-    var pointerOnButton: Bool { hoverTarget == .overviewButton }
+    /// The pointer is on the overview button or the caption toggle, which
+    /// have tooltips instead of the popover.
+    var pointerOnButton: Bool { hoverTarget == .overviewButton || hoverTarget == .captionToggle }
 
     private func layoutButton(in capsule: NSRect, layout: BarLayout) {
         let m = layout.metrics
         let shown = layout.overviewButton
         for layer in [buttonDivider, buttonBack, buttonIcon] { layer.isHidden = !shown }
-        removeAllToolTips()
         guard shown else {
             buttonHitRect = nil
             return
@@ -298,7 +323,71 @@ final class LightBarView: NSView, NSViewToolTipOwner {
     }
 
     func view(_ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint, userData data: UnsafeMutableRawPointer?) -> String {
-        overviewHint
+        if let toggleHitRect, toggleHitRect.contains(point) { return captionHint }
+        return overviewHint
+    }
+
+    // MARK: Caption toggle
+
+    /// Lays out the toggle right after the lights, ending at the returned x.
+    /// It points right (show) while the caption is hidden, left (hide) while
+    /// it shows, and stays put either way.
+    private func layoutToggle(after x: CGFloat, in capsule: NSRect, layout: BarLayout) -> CGFloat {
+        let m = layout.metrics
+        for layer in [toggleBack, toggleIcon] { layer.isHidden = !layout.captionToggle }
+        guard layout.captionToggle else {
+            toggleHitRect = nil
+            return x
+        }
+        let size = m.toggleSize
+        let circle = NSRect(x: x + m.toggleGap, y: capsule.midY - size / 2, width: size, height: size)
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        toggleBack.frame = circle
+        toggleBack.cornerRadius = size / 2
+        toggleIcon.frame = circle
+        toggleIcon.lineWidth = max(1.4, 1.7 * layout.scale)
+        let arm = size * 0.2
+        let path = CGMutablePath()
+        let mid = CGPoint(x: size / 2, y: size / 2)
+        if layout.caption {
+            // ‹ : hide
+            path.move(to: CGPoint(x: mid.x + arm * 0.5, y: mid.y + arm))
+            path.addLine(to: CGPoint(x: mid.x - arm * 0.5, y: mid.y))
+            path.addLine(to: CGPoint(x: mid.x + arm * 0.5, y: mid.y - arm))
+        } else {
+            // › : show
+            path.move(to: CGPoint(x: mid.x - arm * 0.5, y: mid.y + arm))
+            path.addLine(to: CGPoint(x: mid.x + arm * 0.5, y: mid.y))
+            path.addLine(to: CGPoint(x: mid.x - arm * 0.5, y: mid.y - arm))
+        }
+        toggleIcon.path = path
+        let scale = window?.backingScaleFactor ?? 2
+        [toggleBack, toggleIcon].forEach { $0.contentsScale = scale }
+        CATransaction.commit()
+
+        let hit = NSRect(x: x + m.toggleGap / 2, y: capsule.minY, width: size + m.toggleGap, height: capsule.height)
+        toggleHitRect = hit
+        addToolTip(hit, owner: self, userData: nil)
+        return x + m.toggleGap + size
+    }
+
+    /// Hidden until the pointer is on the bar; brighter on the toggle itself.
+    private func applyToggleVisibility(animated: Bool) {
+        let on = hoverTarget == .captionToggle
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(animated ? 0.15 : 0)
+        CATransaction.setDisableActions(!animated)
+        toggleIcon.opacity = on ? 1 : (barHovered ? 0.6 : 0)
+        toggleBack.backgroundColor = NSColor(white: 1, alpha: on ? 0.18 : 0).cgColor
+        CATransaction.commit()
+    }
+
+    /// Draws the bar as if the pointer were on it (preview renders).
+    func revealControlsForPreview() {
+        barHovered = true
+        applyToggleVisibility(animated: false)
     }
 
     // MARK: Mouse
@@ -317,13 +406,17 @@ final class LightBarView: NSView, NSViewToolTipOwner {
     }
 
     override func mouseEntered(with event: NSEvent) {
+        barHovered = true
         updateHoverTarget(event)
+        applyToggleVisibility(animated: true)
         onHover?(true)
     }
 
     override func mouseExited(with event: NSEvent) {
+        barHovered = false
         hoverTarget = .none
         applyButtonHighlight(animated: true)
+        applyToggleVisibility(animated: true)
         onHover?(false)
     }
 
@@ -334,6 +427,8 @@ final class LightBarView: NSView, NSViewToolTipOwner {
         let target: HoverTarget
         if let buttonHitRect, buttonHitRect.contains(point) {
             target = .overviewButton
+        } else if let toggleHitRect, toggleHitRect.contains(point) {
+            target = .captionToggle
         } else if let hit = hitAreas.first(where: { $0.rect.contains(point) }) {
             target = .light(agentID: hit.agent.id)
         } else if let captionMinX, point.x >= captionMinX, capsuleFrame.contains(point) {
@@ -342,9 +437,10 @@ final class LightBarView: NSView, NSViewToolTipOwner {
             target = .none
         }
         guard target != hoverTarget else { return }
-        let wasButton = hoverTarget == .overviewButton
+        let was = hoverTarget
         hoverTarget = target
-        if wasButton || target == .overviewButton { applyButtonHighlight(animated: true) }
+        if was == .overviewButton || target == .overviewButton { applyButtonHighlight(animated: true) }
+        if was == .captionToggle || target == .captionToggle { applyToggleVisibility(animated: true) }
         onHoverTarget?(target)
     }
 
@@ -373,6 +469,8 @@ final class LightBarView: NSView, NSViewToolTipOwner {
         let point = convert(event.locationInWindow, from: nil)
         if let buttonHitRect, buttonHitRect.contains(point) {
             onOverview?()
+        } else if let toggleHitRect, toggleHitRect.contains(point) {
+            onToggleCaption?()
         } else if let hit = hitAreas.first(where: { $0.rect.contains(point) }) {
             onSelect?(hit.agent)
         } else {
@@ -392,7 +490,7 @@ final class LightBarView: NSView, NSViewToolTipOwner {
         let scale = window?.backingScaleFactor ?? 2
         leds.values.forEach { $0.contentsScale = scale }
         placeholder.contentsScale = scale
-        [buttonDivider, buttonBack, buttonIcon].forEach { $0.contentsScale = scale }
+        [buttonDivider, buttonBack, buttonIcon, toggleBack, toggleIcon].forEach { $0.contentsScale = scale }
         caption.setScale(scale)
     }
 }

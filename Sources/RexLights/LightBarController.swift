@@ -10,6 +10,9 @@ final class LightBarController: NSObject, NSWindowDelegate {
     private let popover: AgentPopover
     private let position = PanelPosition(key: "barOrigin")
     private var isResizing = false
+    /// The next resize keeps the left edge, so the caption toggle stays under
+    /// the pointer while the caption opens or closes to its right.
+    private var keepLeftEdge = false
     /// The light (or caption) under the pointer, which decides what the
     /// popover shows and where it points.
     private var hoverTarget: LightBarView.HoverTarget = .none
@@ -40,6 +43,11 @@ final class LightBarController: NSObject, NSWindowDelegate {
             self?.monitor.jump(to: agent)
         }
         bar.onClickBackground = { [weak self] in self?.showPopover() }
+        bar.onToggleCaption = { [weak self] in
+            guard let self else { return }
+            keepLeftEdge = true
+            settings.captionVisible.toggle()
+        }
         bar.onOverview = { [weak self] in
             self?.popover.close()
             openOverview()
@@ -77,7 +85,8 @@ final class LightBarController: NSObject, NSWindowDelegate {
             captionWidth: CGFloat(settings.captionWidth),
             ledHeight: CGFloat(settings.ledHeight),
             scale: CGFloat(settings.barScale),
-            overviewButton: settings.overviewButton
+            overviewButton: settings.overviewButton,
+            captionToggle: true
         )
     }
 
@@ -93,6 +102,7 @@ final class LightBarController: NSObject, NSWindowDelegate {
         let layout = self.layout
         resize(to: LightBarView.preferredSize(for: items, layout: layout))
         bar.overviewHint = overviewHint
+        bar.captionHint = settings.captionVisible ? L("Hide captions", "收起字幕") : L("Show captions", "展开字幕")
         bar.update(items: items, offline: monitor.isOffline, layout: layout, caption: layout.caption ? captionText() : nil)
         scheduleCaptionRotation()
     }
@@ -120,7 +130,10 @@ final class LightBarController: NSObject, NSWindowDelegate {
         let screen = (panel.screen ?? NSScreen.main)?.visibleFrame ?? frame
         let relative = (frame.midX - screen.minX) / max(screen.width, 1)
         let newX: CGFloat
-        if relative < 1.0 / 3 {
+        if keepLeftEdge {
+            keepLeftEdge = false
+            newX = frame.minX
+        } else if relative < 1.0 / 3 {
             newX = frame.minX
         } else if relative > 2.0 / 3 {
             newX = frame.maxX - size.width
@@ -190,9 +203,9 @@ final class LightBarController: NSObject, NSWindowDelegate {
     private func hoverTargetChanged(_ target: LightBarView.HoverTarget) {
         guard target != .none else { return }   // gaps keep what's shown
         retargetTask?.cancel()
-        // The overview button has a tooltip, not a popover: on the way to it
-        // a popover that hasn't opened yet doesn't, and one that's open stays.
-        if target == .overviewButton {
+        // The buttons have tooltips, not the popover: on the way to one, a
+        // popover that hasn't opened yet doesn't, and one that's open stays.
+        if target == .overviewButton || target == .captionToggle {
             cameFromButton = true
             if !popover.isShown { hoverChanged(false) }
             return
