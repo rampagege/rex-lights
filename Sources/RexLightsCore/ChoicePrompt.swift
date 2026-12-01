@@ -1,0 +1,198 @@
+import Foundation
+
+/// A numbered choice an agent is waiting on, read off the bottom of its
+/// screen. Claude Code's permission and question prompts and Codex's approval
+/// prompt all look like this:
+///
+///     Do you want to proceed?
+///     ❯ 1. Yes
+///       2. Yes, and don't ask again for npm test commands
+///       3. No, and tell Claude what to do differently (esc)
+///
+/// Only a list with a cursor (❯ or ›) on one of its items counts, so plain
+/// numbered lists in an agent's answer are never mistaken for a prompt, and
+/// a list with the agent's input box under it is history, not a prompt.
+public struct ChoicePrompt: Equatable, Sendable {
+    public struct Option: Equatable, Sendable {
+        public var number: Int
+        public var label: String
+
+        public init(number: Int, label: String) {
+            self.number = number
+            self.label = label
+        }
+    }
+
+    /// The line just above the options, such as "Do you want to proceed?".
+    public var question: String?
+    public var options: [Option]
+    /// Index into `options` of the item the cursor is on.
+    public var selected: Int
+    /// What the prompt is about: the lines above the options, up to a rule
+    /// or a dozen lines (for Claude Code, the command or the edit).
+    public var context: [String]
+
+    public init(question: String?, options: [Option], selected: Int, context: [String] = []) {
+        self.question = question
+        self.options = options
+        self.selected = selected
+        self.context = context
+    }
+
+    /// Identifies the prompt, regardless of where its cursor is: what is
+    /// being asked about, the question and the options. Input is only sent
+    /// while the screen still shows a prompt with this identity, so a new
+    /// prompt with the same wording for a different command doesn't pass.
+    public var identity: String {
+        (context + ["?" + (question ?? "")] + options.map { "\($0.number). \($0.label)" }).joined(separator: "\n")
+    }
+
+    /// Arrow keys (Rex key names) that move the cursor from `selected` to
+    /// `index`. Enter is pressed separately, after checking the move worked.
+    public func moves(to index: Int) -> [String] {
+        let delta = index - selected
+        return Array(repeating: delta > 0 ? "down" : "up", count: abs(delta))
+    }
+
+    // MARK: Detection
+
+    /// Claude Code's and Codex's cursors. Not ">", which Claude Code puts
+    /// in front of your own messages in the transcript.
+    static let cursors: Set<Character> = ["❯", "›"]
+
+    /// Lines that start with these belong to the transcript, not the prompt.
+    static let transcriptMarks: Set<Character> = ["⏺", "•", "✻", "✶", "✳", "✢", "✽", "·", "⎿", "└"]
+
+    static func isRule(_ text: String) -> Bool {
+        !text.isEmpty && text.allSatisfy { "─━-═╌┄╭╮╰╯│ ".contains($0) }
+    }
+
+    struct OptionLine: Equatable {
+        var indent: Int
+        var cursor: Bool
+        var number: Int
+        var label: String
+        /// Column where the label starts; wrapped lines line up with it.
+        var labelColumn: Int
+    }
+
+    private static func isBlank(_ c: Character) -> Bool { c == " " || c == "\u{00A0}" }
+
+    /// Parses "  ❯ 2. Label" and "  2) Label".
+    static func optionLine(_ line: String) -> OptionLine? {
+        let chars = Array(line)
+        var i = 0
+        while i < chars.count, isBlank(chars[i]) { i += 1 }
+        let indent = i
+        var cursor = false
+        if i < chars.count, cursors.contains(chars[i]) {
+            cursor = true
+            i += 1
+            while i < chars.count, isBlank(chars[i]) { i += 1 }
+        }
+        let digitsStart = i
+        while i < chars.count, chars[i].isASCII, chars[i].isNumber { i += 1 }
+        guard (1...2).contains(i - digitsStart), let number = Int(String(chars[digitsStart..<i])) else { return nil }
+        guard i < chars.count, chars[i] == "." || chars[i] == ")" else { return nil }
+        i += 1
+        guard i < chars.count, isBlank(chars[i]) else { return nil }
+        while i < chars.count, isBlank(chars[i]) { i += 1 }
+        let label = String(chars[i...]).trimmingCharacters(in: .whitespaces)
+        guard !label.isEmpty else { return nil }
+        return OptionLine(indent: indent, cursor: cursor, number: number, label: label, labelColumn: i)
+    }
+
+    /// A wrapped piece of an option's label: indented as far as the label.
+    static func isContinuation(_ line: String, of option: OptionLine) -> Bool {
+        guard optionLine(line) == nil else { return false }
+        let leading = line.prefix(while: isBlank).count
+        return leading < line.count && leading >= option.labelColumn - 1
+    }
+
+    /// Finds the prompt in a screen's lines.
+    /// - Parameters:
+    ///   - window: how many lines from the bottom to look at.
+    ///   - maxLinesBelow: non-empty lines allowed under the options (hints,
+    ///     status lines). Anything further up is history, not a live prompt.
+    public static func detect(in lines: [String], window: Int = 40, maxLinesBelow: Int = 8) -> ChoicePrompt? {
+        // A program that draws at the top of a tall screen leaves blank rows
+        // under its prompt; they don't count as "below".
+        var content = lines[...]
+        while let last = content.last, last.trimmingCharacters(in: .whitespaces).isEmpty { content = content.dropLast() }
+        let slice = Array(content.suffix(window))
+
+        // Runs of consecutively numbered options, with wrapped lines between.
+        typealias Entry = (index: Int, option: OptionLine)
+        var groups: [[Entry]] = []
+        var current: [Entry] = []
+        for (i, line) in slice.enumerated() {
+            if let option = optionLine(line) {
+                if let last = current.last, option.number == last.option.number + 1 {
+                    current.append((i, option))
+                } else {
+                    if !current.isEmpty { groups.append(current) }
+                    current = [(i, option)]
+                }
+            } else if let last = current.last, isContinuation(line, of: last.option) {
+                continue
+            } else if !current.isEmpty {
+                groups.append(current)
+                current = []
+            }
+        }
+        if !current.isEmpty { groups.append(current) }
+
+        guard let group = groups.last, group.count >= 2, group[0].option.number == 1,
+              group.filter({ $0.option.cursor }).count == 1
+        else { return nil }
+
+        // Labels, with their wrapped lines.
+        var options: [Option] = []
+        var end = 0
+        for entry in group {
+            var label = entry.option.label
+            var i = entry.index + 1
+            while i < slice.count, isContinuation(slice[i], of: entry.option) {
+                label += " " + slice[i].trimmingCharacters(in: .whitespaces)
+                i += 1
+            }
+            end = i
+            options.append(Option(number: entry.option.number, label: label))
+        }
+
+        // Only a prompt at the bottom of the screen is live. While one is
+        // up, agents hide their input box; a cursor line below means the
+        // list is old output.
+        let below = slice[end...].map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        guard below.count <= maxLinesBelow else { return nil }
+        guard !below.contains(where: { line in line.first.map(cursors.contains) ?? false }) else { return nil }
+
+        // The question: the nearest non-empty line above, if it's close.
+        var question: String?
+        var questionIndex: Int?
+        var j = group[0].index - 1
+        while j >= max(0, group[0].index - 3) {
+            let text = slice[j].trimmingCharacters(in: .whitespaces)
+            if !text.isEmpty, !isRule(text) {
+                question = text
+                questionIndex = j
+                break
+            }
+            j -= 1
+        }
+
+        // Context: what's above the question, up to a rule, the transcript
+        // (its bullets and spinners change while you look), or 12 lines.
+        var context: [String] = []
+        var k = (questionIndex ?? group[0].index) - 1
+        while k >= 0, context.count < 12 {
+            let text = slice[k].trimmingCharacters(in: .whitespaces)
+            if isRule(text) || text.first.map(transcriptMarks.contains) == true { break }
+            if !text.isEmpty { context.insert(text, at: 0) }
+            k -= 1
+        }
+
+        let selected = group.firstIndex { $0.option.cursor } ?? 0
+        return ChoicePrompt(question: question, options: options, selected: selected, context: context)
+    }
+}

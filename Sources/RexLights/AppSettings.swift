@@ -1,6 +1,44 @@
-import Foundation
+import AppKit
+import Carbon.HIToolbox
 import Observation
 import RexLightsCore
+
+/// The system-wide shortcut that opens the overview. A few fixed choices:
+/// whichever one is picked, some other app or keyboard layout may want it.
+enum OverviewShortcut: String, CaseIterable, Identifiable {
+    case optionGrave, controlOptionGrave, optionCommandO, off
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .optionGrave: return "⌥`"
+        case .controlOptionGrave: return "⌃⌥`"
+        case .optionCommandO: return "⌥⌘O"
+        case .off: return L("Off", "关")
+        }
+    }
+
+    /// Carbon key code and modifiers, or nil for off.
+    var key: (code: UInt32, modifiers: UInt32)? {
+        switch self {
+        case .optionGrave: return (UInt32(kVK_ANSI_Grave), UInt32(optionKey))
+        case .controlOptionGrave: return (UInt32(kVK_ANSI_Grave), UInt32(controlKey | optionKey))
+        case .optionCommandO: return (UInt32(kVK_ANSI_O), UInt32(optionKey | cmdKey))
+        case .off: return nil
+        }
+    }
+
+    /// For showing in a menu item.
+    var menuKey: (key: String, modifiers: NSEvent.ModifierFlags)? {
+        switch self {
+        case .optionGrave: return ("`", [.option])
+        case .controlOptionGrave: return ("`", [.control, .option])
+        case .optionCommandO: return ("o", [.option, .command])
+        case .off: return nil
+        }
+    }
+}
 
 @MainActor
 @Observable
@@ -46,6 +84,16 @@ final class AppSettings {
     var soundWhenNeeded: Bool { didSet { save(soundWhenNeeded, "soundWhenNeeded") } }
     var soundWhenFinished: Bool { didSet { save(soundWhenFinished, "soundWhenFinished") } }
 
+    // Screen previews.
+    /// Resting the pointer on a light shows that agent's screen.
+    var hoverPreview: Bool { didSet { save(hoverPreview, "hoverPreview") } }
+    /// Opens the overview of every agent's screen.
+    var overviewShortcut: OverviewShortcut { didSet { save(overviewShortcut.rawValue, "overviewShortcut") } }
+    /// Set when the shortcut couldn't be registered (another app has it).
+    var shortcutProblem: String?
+    /// Previews offer option buttons and a reply field that type into the agent.
+    var allowAnswers: Bool { didSet { save(allowAnswers, "allowAnswers") } }
+
     static let ledLengthRange: ClosedRange<Double> = 4...48
     static let ledHeightRange: ClosedRange<Double> = 3...16
     static let barScaleRange: ClosedRange<Double> = 0.75...2
@@ -70,6 +118,9 @@ final class AppSettings {
         finishedMinutes = defaults.object(forKey: "finishedMinutes") as? Double ?? 30
         soundWhenNeeded = defaults.object(forKey: "soundWhenNeeded") as? Bool ?? true
         soundWhenFinished = defaults.object(forKey: "soundWhenFinished") as? Bool ?? false
+        hoverPreview = defaults.object(forKey: "hoverPreview") as? Bool ?? true
+        overviewShortcut = OverviewShortcut(rawValue: defaults.string(forKey: "overviewShortcut") ?? "") ?? .optionGrave
+        allowAnswers = defaults.object(forKey: "allowAnswers") as? Bool ?? true
         Lang.choice = language
     }
 

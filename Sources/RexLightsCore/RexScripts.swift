@@ -1,5 +1,98 @@
+/// A terminal to read the screen of.
+public struct ScreenTarget: Hashable, Sendable {
+    public var sessionID: String
+    public var blockID: String
+
+    public init(sessionID: String, blockID: String) {
+        self.sessionID = sessionID
+        self.blockID = blockID
+    }
+
+    /// Rex IDs look like `block:01a22a6d-…`. Anything else is refused before
+    /// it gets near a script or a command line.
+    public var isValid: Bool {
+        [sessionID, blockID].allSatisfy { id in
+            !id.isEmpty && id.count < 128 && id.unicodeScalars.allSatisfy { s in
+                s.isASCII && (s.properties.isAlphabetic || ("0"..."9").contains(s) || s == ":" || s == "-" || s == "_")
+            }
+        }
+    }
+}
+
 /// Lua scripts run with `rex do -`.
 public enum RexScripts {
+    /// Reads what each terminal shows, as HTML, in one process. Run with
+    /// `rex do - --json`; parse with `RexParser.parseScreens`.
+    ///
+    /// `format` returns the scrollback too, so a long one is cut to its last
+    /// `limit` bytes (read with `blob_read`); the screen is its last `rows`
+    /// lines. The export is ASCII (other text is entities), so any byte
+    /// offset is a safe place to start.
+    public static func screens(_ targets: [ScreenTarget], limit: Int = 200_000) -> String {
+        let list = targets.filter(\.isValid)
+            .map { #"{ s = "\#($0.sessionID)", b = "\#($0.blockID)" }"# }
+            .joined(separator: ",\n  ")
+        return """
+        local targets = {
+          \(list)
+        }
+        local limit = \(limit)
+        local attached = {}
+        local out = {}
+        local function call(t, method, args)
+          local ok, r = pcall(rex.call, "block.method", { session_id = t.s, block_id = t.b, method = method, args = args })
+          if ok then return r end
+          return nil
+        end
+        for _, t in ipairs(targets) do
+          if not attached[t.s] then
+            pcall(rex.call, "session.attach", { session_id = t.s })
+            attached[t.s] = true
+          end
+          local size = call(t, "size", nil)
+          -- Enough bytes for a full screen of styled text, not the whole scrollback.
+          local lim = limit
+          if size and size.rows and size.columns then
+            lim = math.min(limit, math.max(40000, size.rows * size.columns * 24))
+          end
+          local f = call(t, "format", { format = "html", trim = true, max_bytes = lim })
+          local entry = { block_id = t.b }
+          if size then
+            entry.rows = size.rows
+            entry.columns = size.columns
+          end
+          local p = call(t, "process", nil)
+          if p and p.foreground then entry.foreground_pid = p.foreground.pid end
+          local st = call(t, "program_status", nil)
+          local owners = {}
+          for _, r in ipairs((st and st.records) or {}) do
+            if r.owner and r.owner.pid then table.insert(owners, r.owner.pid) end
+          end
+          entry.owner_pids = owners
+          if f then
+            if f.id and f.total and f.total > lim then
+              local offset = f.total - lim
+              local parts = {}
+              local guard = 0
+              while offset < f.total and guard < 32 do
+                guard = guard + 1
+                local r = call(t, "blob_read", { id = f.id, offset = offset, max_bytes = 983040 })
+                if not r or not r.data or #r.data == 0 then break end
+                table.insert(parts, r.data)
+                offset = offset + #r.data
+              end
+              entry.html = table.concat(parts)
+              entry.partial = true
+            else
+              entry.html = f.content
+            end
+          end
+          table.insert(out, entry)
+        end
+        return out
+        """
+    }
+
     /// Collects every session, window and terminal's program status records in
     /// one process. Run with `rex do - --json`; parse with
     /// `RexParser.parseSnapshot`.

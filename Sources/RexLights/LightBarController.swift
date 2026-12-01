@@ -10,15 +10,19 @@ final class LightBarController: NSObject, NSWindowDelegate {
     private let popover: AgentPopover
     private let position = PanelPosition(key: "barOrigin")
     private var isResizing = false
+    /// The light (or caption) under the pointer, which decides what the
+    /// popover shows and where it points.
+    private var hoverTarget: LightBarView.HoverTarget = .none
+    private var retargetTask: Task<Void, Never>?
 
     private var captionIndex = 0
     private var captionTimer: Timer?
     private var captionAgentID: String?
 
-    init(monitor: AgentMonitor, settings: AppSettings, menuProvider: @escaping () -> NSMenu) {
+    init(monitor: AgentMonitor, settings: AppSettings, feed: ScreenFeed, menuProvider: @escaping () -> NSMenu) {
         self.monitor = monitor
         self.settings = settings
-        self.popover = AgentPopover(monitor: monitor) { agent in monitor.jump(to: agent) }
+        self.popover = AgentPopover(monitor: monitor, feed: feed) { agent in monitor.jump(to: agent) }
         super.init()
 
         panel.contentView = bar
@@ -31,8 +35,12 @@ final class LightBarController: NSObject, NSWindowDelegate {
         bar.onClickBackground = { [weak self] in self?.showPopover() }
         bar.onHover = { [weak self] inside in
             guard let self else { return }
-            popover.hoverChanged(inside, view: bar) { [weak self] in self?.bar.capsuleFrame ?? .zero }
+            // Leaving the bar (on the way to the popover) keeps what's shown,
+            // even if the pointer crossed a neighbouring light.
+            if !inside { retargetTask?.cancel() }
+            popover.hoverChanged(inside, view: bar) { [weak self] in self?.anchorRect() ?? .zero }
         }
+        bar.onHoverTarget = { [weak self] target in self?.hoverTargetChanged(target) }
         bar.menuProvider = menuProvider
         bar.onContextMenu = { [weak self] open in self?.popover.contextMenu(open: open) }
 
@@ -113,7 +121,43 @@ final class LightBarController: NSObject, NSWindowDelegate {
     }
 
     private func showPopover() {
-        popover.show(from: bar) { [weak self] in self?.bar.capsuleFrame ?? .zero }
+        popover.show(from: bar) { [weak self] in self?.anchorRect() ?? .zero }
+    }
+
+    // MARK: Previews
+
+    private var previewAgentID: String? {
+        guard settings.hoverPreview, case let .light(id) = hoverTarget else { return nil }
+        return id
+    }
+
+    /// The light being previewed, or the whole capsule for the list.
+    private func anchorRect() -> NSRect {
+        if let id = popover.content.previewAgentID, let rect = bar.lightRect(for: id) { return rect }
+        return bar.capsuleFrame
+    }
+
+    /// Before the popover opens, the target follows the pointer at once.
+    /// Once it's open, switching waits until the pointer rests on another
+    /// light for a moment: on the way down to the card it may cross a
+    /// neighbour, and the card must not turn into that one's.
+    private func hoverTargetChanged(_ target: LightBarView.HoverTarget) {
+        guard target != .none else { return }   // gaps keep what's shown
+        retargetTask?.cancel()
+        guard popover.isShown else {
+            apply(target)
+            return
+        }
+        retargetTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            self?.apply(target)
+        }
+    }
+
+    private func apply(_ target: LightBarView.HoverTarget) {
+        hoverTarget = target
+        popover.retarget(previewAgentID: previewAgentID) { [weak self] in self?.anchorRect() ?? .zero }
     }
 
     // MARK: Caption

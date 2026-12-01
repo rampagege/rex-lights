@@ -1,0 +1,240 @@
+import AppKit
+import Observation
+import RexLightsCore
+
+/// Keeps the screens of the terminals someone is looking at (a preview card,
+/// the overview) current, and types into them.
+///
+/// Screens are read only while something watches them: once a second, all
+/// watched terminals in one `rex do -`. Nothing is kept on disk, and screens
+/// nobody watches are dropped.
+@MainActor
+@Observable
+final class ScreenFeed {
+    private(set) var screens: [String: TerminalScreen] = [:]
+
+    @ObservationIgnored private let cliProvider: @MainActor () -> RexCLI?
+    @ObservationIgnored private var watchers: [UUID: Set<ScreenTarget>] = [:]
+    @ObservationIgnored private var timer: Timer?
+    @ObservationIgnored private var inFlight = false
+    @ObservationIgnored private var forgetTask: Task<Void, Never>?
+    /// When the screen shown for each block was read (the read's start), so
+    /// a slow read never replaces a newer one.
+    @ObservationIgnored private var readAt: [String: Date] = [:]
+
+    static let interval: TimeInterval = 1
+
+    init(cliProvider: @escaping @MainActor () -> RexCLI?) {
+        self.cliProvider = cliProvider
+    }
+
+    convenience init(monitor: AgentMonitor) {
+        self.init { [weak monitor] in monitor?.rexCLI }
+    }
+
+    // MARK: Watching
+
+    func watch(_ targets: Set<ScreenTarget>) -> UUID {
+        let token = UUID()
+        watchers[token] = targets
+        forgetTask?.cancel()
+        // Show something at once, then keep it fresh.
+        Task { await refresh() }
+        if timer == nil {
+            timer = Timer.scheduledTimer(withTimeInterval: Self.interval, repeats: true) { _ in
+                MainActor.assumeIsolated {
+                    _ = Task { await self.refresh() }
+                }
+            }
+        }
+        return token
+    }
+
+    func unwatch(_ token: UUID) {
+        watchers[token] = nil
+        guard watchers.isEmpty else {
+            dropUnwatched()
+            return
+        }
+        timer?.invalidate()
+        timer = nil
+        // Forget what was on screen once nobody has looked for a while (not
+        // at once: moving from one light to the next shouldn't flash empty).
+        forgetTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled, let self, self.watchers.isEmpty else { return }
+            self.screens = [:]
+            self.readAt = [:]
+        }
+    }
+
+    private var watched: Set<ScreenTarget> {
+        watchers.values.reduce(into: Set()) { $0.formUnion($1) }
+    }
+
+    /// Screens of terminals nobody watches would show stale content (with
+    /// live buttons) the next time someone looks; drop them.
+    private func dropUnwatched() {
+        let blocks = Set(watched.map(\.blockID))
+        for id in screens.keys where !blocks.contains(id) {
+            screens[id] = nil
+            readAt[id] = nil
+        }
+    }
+
+    func refresh() async {
+        guard !inFlight else { return }
+        let targets = watched
+        guard !targets.isEmpty, let cli = cliProvider() else { return }
+        inFlight = true
+        defer { inFlight = false }
+        let started = Date()
+        guard let fresh = try? await Self.read(Array(targets), cli: cli) else { return }
+        store(fresh, readAt: started)
+    }
+
+    private func store(_ fresh: [String: TerminalScreen], readAt started: Date) {
+        let blocks = Set(watched.map(\.blockID))
+        for (blockID, screen) in fresh where blocks.contains(blockID) {
+            if let newer = readAt[blockID], newer > started { continue }
+            readAt[blockID] = started
+            if screens[blockID] != screen { screens[blockID] = screen }
+        }
+    }
+
+    /// Runs off the main thread: the Lua read and the HTML parsing.
+    private nonisolated static func read(_ targets: [ScreenTarget], cli: RexCLI) async throws -> [String: TerminalScreen] {
+        let script = RexScripts.screens(targets.sorted { $0.blockID < $1.blockID })
+        let data = try await cli.run(["do", "-", "--json"], stdin: Data(script.utf8), timeout: 5)
+        return try RexParser.parseScreens(data)
+    }
+
+    /// Reads one terminal now, bypassing the timer.
+    func readNow(_ target: ScreenTarget) async -> TerminalScreen? {
+        guard let cli = cliProvider() else { return nil }
+        let started = Date()
+        guard let screen = try? await Self.read([target], cli: cli)[target.blockID] else { return nil }
+        store([target.blockID: screen], readAt: started)
+        return screen
+    }
+
+    // MARK: Input
+
+    enum SendResult: Equatable {
+        case sent
+        /// The screen no longer shows what the person answered; nothing (or
+        /// only cursor moves) went out.
+        case changed
+        /// The agent isn't the program in front (it exited, or a shell or
+        /// another program took over); nothing went out.
+        case agentNotInFront
+        /// The text was typed but Enter wasn't pressed: the screen didn't
+        /// show it in the agent's input afterwards.
+        case typedOnly
+        case failed(String)
+    }
+
+    /// Picks option `index` of a prompt the person saw. The prompt is read
+    /// again first and must still be the same one, with the agent in front;
+    /// the cursor is moved with arrow keys, checked, and only then Enter is
+    /// pressed.
+    func choose(_ index: Int, of seen: ChoicePrompt, agent: Agent) async -> SendResult {
+        let target = agent.screenTarget
+        guard let cli = cliProvider(), target.isValid else { return .failed(L("rex not found", "找不到 rex")) }
+        guard let screen = await readNow(target) else { return .failed(L("Couldn't read the screen", "读不到画面")) }
+        guard screen.agentInFront else { return .agentNotInFront }
+        guard let prompt = ChoicePrompt.detect(in: screen.texts),
+              prompt.identity == seen.identity,
+              seen.options.indices.contains(index)
+        else { return .changed }
+
+        let moves = prompt.moves(to: index)
+        do {
+            if !moves.isEmpty {
+                try await key(moves, cli: cli, target: target)
+                // Let the program redraw, then make sure the cursor landed.
+                var landed = false
+                for _ in 0..<4 {
+                    try? await Task.sleep(for: .milliseconds(120))
+                    guard let after = await readNow(target), let now = ChoicePrompt.detect(in: after.texts) else { continue }
+                    if now.identity != seen.identity || !after.agentInFront { return .changed }
+                    if now.selected == index { landed = true; break }
+                }
+                guard landed else { return .changed }
+            }
+            try await key(["enter"], cli: cli, target: target)
+        } catch {
+            return .failed(error.localizedDescription)
+        }
+        await settle(target)
+        return .sent
+    }
+
+    /// Types a reply and presses Enter. Refused unless the screen can be
+    /// read, the agent is in front and no choice is on screen (typed text
+    /// would move or pick options there); Enter is only pressed once the
+    /// text shows up in the agent's input and still no choice has appeared.
+    func reply(_ text: String, agent: Agent) async -> SendResult {
+        let line = Self.cleanReply(text)
+        guard !line.isEmpty else { return .failed(L("Nothing to send", "没有要发送的内容")) }
+        let target = agent.screenTarget
+        guard let cli = cliProvider(), target.isValid else { return .failed(L("rex not found", "找不到 rex")) }
+        guard let before = await readNow(target), !before.lines.isEmpty else {
+            return .failed(L("Couldn't read the screen", "读不到画面"))
+        }
+        guard before.agentInFront else { return .agentNotInFront }
+        guard ChoicePrompt.detect(in: before.texts) == nil else { return .changed }
+        do {
+            _ = try await cli.run(["send", "-s", target.sessionID, "-b", target.blockID, "--", line])
+            // Agents treat a burst of typing like a paste; give them a moment
+            // to show it, then check before submitting.
+            var typed = false
+            for _ in 0..<4 {
+                try? await Task.sleep(for: .milliseconds(150))
+                guard let after = await readNow(target) else { continue }
+                guard after.agentInFront, ChoicePrompt.detect(in: after.texts) == nil else { return .typedOnly }
+                if Self.shows(line, in: after) { typed = true; break }
+            }
+            guard typed else { return .typedOnly }
+            try await key(["enter"], cli: cli, target: target)
+        } catch {
+            return .failed(error.localizedDescription)
+        }
+        await settle(target)
+        return .sent
+    }
+
+    /// One line of printable text: control and format characters (Esc,
+    /// Ctrl-C, Tab…) would act on the agent instead of being read by it.
+    nonisolated static func cleanReply(_ text: String) -> String {
+        var out = String.UnicodeScalarView()
+        for scalar in text.unicodeScalars {
+            switch scalar.properties.generalCategory {
+            case .control, .format, .lineSeparator, .paragraphSeparator:
+                out.append(" ")
+            default:
+                out.append(scalar)
+            }
+        }
+        return String(out).trimmingCharacters(in: .whitespaces)
+    }
+
+    /// The end of the typed text is on one of the last lines (the input box
+    /// may wrap a long reply, so only its tail is looked for).
+    private static func shows(_ line: String, in screen: TerminalScreen) -> Bool {
+        let squash: (String) -> String = { $0.split(whereSeparator: \.isWhitespace).joined() }
+        let tail = String(squash(line).suffix(16))
+        guard !tail.isEmpty else { return false }
+        return squash(screen.texts.suffix(12).joined()).contains(tail)
+    }
+
+    private func key(_ keys: [String], cli: RexCLI, target: ScreenTarget) async throws {
+        _ = try await cli.run(["send-key", "-s", target.sessionID, "-b", target.blockID] + keys)
+    }
+
+    /// Shows the result of an answer soon, without waiting for the timer.
+    private func settle(_ target: ScreenTarget) async {
+        try? await Task.sleep(for: .milliseconds(300))
+        _ = await readNow(target)
+    }
+}

@@ -29,10 +29,19 @@ macOS 悬浮长条灯 + 桌面宠物 + 菜单栏图标，实时显示 [Rex](http
 
 ## 用法
 
-- **悬停**灯条或宠物：展开详情列表（标题、session、Tab、最新消息、多久之前）
-- **点一颗灯**或列表里一行：跳到 Rex 里那个 pane
+- **悬停一颗灯**：弹出这个 agent 的实时画面（终端底部那一屏），不用切过去就能看到它在干嘛
+- **悬停**字幕或宠物：展开详情列表（标题、session、Tab、最新消息、多久之前）
+- **⌥`**（或菜单「所有 agent 的画面…」）：全屏总览，一列一个 session，等你的排最前、琥珀色描边；Esc 或再按 ⌥` 关闭
+- **点一颗灯**、列表里一行或画面：跳到 Rex 里那个 pane
 - **拖动**：随便放，位置会记住；灯条在屏幕左/右侧时向内侧伸缩
 - **右键**灯条/宠物或点菜单栏图标：快速开关、全部标为已看、设置…（⌘,）
+
+**在预览里回答**（设置 → 通用 → 画面预览，可关）：
+- agent 等你确认时（`blocked`），画面底部的编号选项（Claude Code 的「Do you want to proceed? ❯ 1. Yes …」、Codex 的审批框）变成按钮，点哪个选哪个
+- 没有选项时是一个回复框，回车把这行字发给 agent
+- 安全：只认带光标（❯ / ›）、贴着画面底部的编号列表；点之前重新读一次画面，确认框变了就不发；
+  用方向键把光标移过去，再读一次确认落在你点的那项上，才按回车
+- 画面只在预览打开时每秒读一次，只在内存里，不写磁盘
 
 **什么算"看过"**（绿灯/红灯随之变暗）：
 - 在 Rex 里切到它所在的 Tab 或 session（靠 Rex 显示终端时的 `size_changed` 事件判断）
@@ -96,6 +105,8 @@ Claude Code、Codex 等程序会通过它上报 `idle / working / blocked / done
 
 - 启动时用一个 Lua 脚本（`rex do -`）一次性拉取所有 session、Tab、终端的状态记录
 - 之后用 `rex events --all --json` 实时接收 `program_status_changed / removed` 等事件
+- 画面预览：另一个 Lua 脚本调用每个终端的 `format` 方法拿 HTML（`rex capture --format=html` 同款），
+  只取最后「行数」那么多行；回答用 `rex send` / `rex send-key`
 - 每 20 秒再拉一次快照兜底；server 断开会自动重连（不会替你启动 server）
 - 灯的动画全部跑在 Core Animation 上，常驻时 CPU 约 0%
 
@@ -114,9 +125,12 @@ defaults write dev.rexlights.RexLights rexPath /path/to/rex
 ## 代码结构
 
 ```
-Sources/RexLightsCore/   纯逻辑，有测试：事件/快照解析、状态模型、灯色策略、宠物包格式与存储、示例橘猫
-Sources/RexLights/       App：CLI 封装、AgentMonitor、灯条 + 字幕（CALayer）、宠物（CALayer，含皮肤与热加载）、MCP server、悬停列表与设置（SwiftUI）、菜单栏
+Sources/RexLightsCore/   纯逻辑，有测试：事件/快照解析、状态模型、灯色策略、终端画面 HTML 解析、确认框识别、宠物包格式与存储、示例橘猫
+Sources/RexLights/       App：CLI 封装、AgentMonitor、灯条 + 字幕（CALayer）、宠物（CALayer，含皮肤与热加载）、MCP server、悬停列表、画面预览与总览、设置（SwiftUI）、菜单栏
 scripts/build-app.sh     打包 .app（ad-hoc 签名，LSUIElement 无 Dock 图标）
 ```
 
-调试用：`.build/debug/RexLights --render-preview DIR` 把详情列表、灯条、各宠物的各表情、设置页渲染成 PNG。
+调试用：
+- `.build/debug/RexLights --render-preview DIR` 把详情列表、灯条、各宠物的各表情、设置页、悬停画面卡片（preview.png）和总览（overview.png）渲染成 PNG
+- `RexLights screen-dump SESSION BLOCK`：打印预览读到的画面和识别出的确认框
+- `RexLights answer SESSION BLOCK choose N | reply TEXT`：走和按钮一样的检查去回答，测试用

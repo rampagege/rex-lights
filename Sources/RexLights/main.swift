@@ -7,7 +7,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let settings = AppSettings()
     private lazy var monitor = AgentMonitor(settings: settings)
     private lazy var library = PetLibrary(settings: settings)
+    private lazy var feed = ScreenFeed(monitor: monitor)
     private var bar: LightBarController?
+    private var overview: OverviewController?
     private var pet: PetController?
     private var statusItem: StatusItemController?
     private lazy var settingsWindow = SettingsWindowController(settings: settings, library: library)
@@ -25,10 +27,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self?.bar?.resetPosition()
                     self?.pet?.resetPosition()
                 },
-                openSettings: { [weak self] in self?.settingsWindow.show() }
+                openSettings: { [weak self] in self?.settingsWindow.show() },
+                openOverview: { [weak self] in self?.overview?.toggle() }
             ).make()
         }
-        bar = LightBarController(monitor: monitor, settings: settings, menuProvider: menu)
+        overview = OverviewController(monitor: monitor, settings: settings, feed: feed)
+        bar = LightBarController(monitor: monitor, settings: settings, feed: feed, menuProvider: menu)
         pet = PetController(monitor: monitor, settings: settings, library: library, menuProvider: menu)
         statusItem = StatusItemController(monitor: monitor, menuBuilder: menu)
 
@@ -51,6 +55,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             pet?.applyLook()
             bar?.applyVisibility()
             pet?.applyVisibility()
+            overview?.applyHotKey()
             monitor.recompute()
         }
         monitor.start()
@@ -92,6 +97,7 @@ final class PreviewRenderer: NSObject, NSApplicationDelegate {
             renderSettings()
             renderMenuColors()
             renderMenuBarIcons()
+            await renderScreens()
             await renderLanguageSwitch()
             monitor.stop()
             NSApp.terminate(nil)
@@ -353,6 +359,41 @@ final class PreviewRenderer: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// preview.png: the hover card for the most urgent agent (or the
+    /// first), and overview.png: the overview at 1440×900. Both read the
+    /// agents' real screens.
+    private func renderScreens() async {
+        let feed = ScreenFeed(monitor: monitor)
+        let token = feed.watch(Set(monitor.agents.map(\.screenTarget)))
+        await feed.refresh()
+        defer { feed.unwatch(token) }
+
+        func snapshot(_ view: NSView, _ name: String) {
+            view.frame = NSRect(origin: .zero, size: view.fittingSize.width > 0 ? view.fittingSize : view.frame.size)
+            let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.appearance = NSAppearance(named: .darkAqua)
+            window.contentView = view
+            view.layoutSubtreeIfNeeded()
+            defer { window.close() }
+            guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+            view.cacheDisplay(in: view.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: directory.appendingPathComponent(name))
+        }
+
+        if let agent = monitor.mostUrgentAgent ?? monitor.agents.first {
+            let card = AgentPreviewCard(monitor: monitor, feed: feed, agentID: agent.id) { _ in }
+                .background(Color(nsColor: NSColor(white: 0.16, alpha: 1)))
+                .environment(\.colorScheme, .dark)
+            snapshot(NSHostingView(rootView: card), "preview.png")
+        }
+        let size = CGSize(width: 1440, height: 900)
+        let overview = NSHostingView(rootView: OverviewView(monitor: monitor, feed: feed, size: size, order: OverviewView.urgencyOrder(monitor), onJump: { _ in }, onClose: {})
+            .background(Color(nsColor: NSColor(srgbRed: 0.2, green: 0.24, blue: 0.3, alpha: 1))))
+        overview.frame = NSRect(origin: .zero, size: size)
+        snapshot(overview, "overview.png")
+    }
+
     /// Each settings tab, side by side, in settings.png.
     private func renderSettings() {
         let library = PetLibrary(settings: settings)
@@ -433,6 +474,71 @@ if arguments.dropFirst().first == "pet-preview" {
         FileHandle.standardError.write(Data("\(error.localizedDescription)\n".utf8))
         exit(1)
     }
+}
+if arguments.dropFirst().first == "screen-dump" {
+    // RexLights screen-dump SESSION BLOCK: prints the screen as the previews
+    // read it, and the prompt found on it. A debugging aid.
+    guard arguments.count == 4, let url = RexCLI.locate() else {
+        FileHandle.standardError.write(Data("usage: RexLights screen-dump SESSION BLOCK\n".utf8))
+        exit(2)
+    }
+    let target = ScreenTarget(sessionID: arguments[2], blockID: arguments[3])
+    Task {
+        do {
+            let data = try await RexCLI(executable: url).run(["do", "-", "--json"], stdin: Data(RexScripts.screens([target]).utf8))
+            guard let screen = try RexParser.parseScreens(data)[target.blockID] else {
+                FileHandle.standardError.write(Data("no screen\n".utf8))
+                exit(1)
+            }
+            print("rows \(screen.rows), columns \(screen.columns), lines \(screen.lines.count)")
+            screen.texts.forEach { print($0) }
+            if let prompt = ChoicePrompt.detect(in: screen.texts) {
+                print("PROMPT question=\(prompt.question ?? "-") selected=\(prompt.selected)")
+                prompt.options.forEach { print("  \($0.number). \($0.label)") }
+            } else {
+                print("PROMPT none")
+            }
+            exit(0)
+        } catch {
+            FileHandle.standardError.write(Data("\(error.localizedDescription)\n".utf8))
+            exit(1)
+        }
+    }
+    dispatchMain()
+}
+
+if arguments.dropFirst().first == "answer" {
+    // RexLights answer SESSION BLOCK choose N | reply TEXT: answers a terminal
+    // the way the preview buttons do, checks included. A debugging aid.
+    guard arguments.count == 6, ["choose", "reply"].contains(arguments[4]), let url = RexCLI.locate() else {
+        FileHandle.standardError.write(Data("usage: RexLights answer SESSION BLOCK choose N | reply TEXT\n".utf8))
+        exit(2)
+    }
+    let cli = RexCLI(executable: url)
+    let target = ScreenTarget(sessionID: arguments[2], blockID: arguments[3])
+    let agent = Agent(
+        sessionID: target.sessionID, sessionLabel: "test", windowID: nil, windowIndex: nil,
+        blockID: target.blockID, recordID: "", state: .blocked, app: nil, title: "test",
+        msg: nil, kind: nil, progress: nil, updatedAt: nil
+    )
+    Task {
+        let feed = ScreenFeed { cli }
+        let result: ScreenFeed.SendResult
+        if arguments[4] == "choose" {
+            guard let n = Int(arguments[5]),
+                  let screen = await feed.readNow(target),
+                  let prompt = ChoicePrompt.detect(in: screen.texts) else {
+                print("no prompt on screen")
+                exit(1)
+            }
+            result = await feed.choose(n - 1, of: prompt, agent: agent)
+        } else {
+            result = await feed.reply(arguments[5], agent: agent)
+        }
+        print("\(result)")
+        exit(result == .sent ? 0 : 1)
+    }
+    dispatchMain()
 }
 
 let app = NSApplication.shared

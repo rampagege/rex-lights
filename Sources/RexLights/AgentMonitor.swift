@@ -45,6 +45,9 @@ final class AgentMonitor {
     }
     @ObservationIgnored var onChange: [() -> Void] = []
 
+    /// The `rex` command, once found.
+    var rexCLI: RexCLI? { cli }
+
     init(settings: AppSettings) {
         self.settings = settings
     }

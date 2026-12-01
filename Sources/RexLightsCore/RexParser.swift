@@ -120,6 +120,29 @@ public enum RexParser {
         return RexSnapshot(sessions: sessions, windows: windows, blocks: blocks)
     }
 
+    // MARK: Screens
+
+    /// Parses the output of `RexScripts.screens` run with `rex do - --json`:
+    /// each terminal's screen, by block ID. Terminals that couldn't be read
+    /// (closed meanwhile) are left out.
+    public static func parseScreens(_ data: Data) throws -> [String: TerminalScreen] {
+        let obj = try JSONSerialization.jsonObject(with: data)
+        let entries = (obj as? [Any])?.compactMap { $0 as? [String: Any] } ?? []
+        var result: [String: TerminalScreen] = [:]
+        for entry in entries {
+            guard let blockID = entry["block_id"] as? String, let html = entry["html"] as? String else { continue }
+            result[blockID] = TerminalScreen(
+                html: html,
+                columns: entry["columns"] as? Int ?? 80,
+                rows: entry["rows"] as? Int ?? 0,
+                partial: entry["partial"] as? Bool ?? false,
+                foregroundPID: entry["foreground_pid"] as? Int,
+                agentPIDs: (entry["owner_pids"] as? [Any])?.compactMap { $0 as? Int } ?? []
+            )
+        }
+        return result
+    }
+
     // MARK: Records
 
     static func parseRecord(_ dict: [String: Any], id fallbackID: String?) -> StatusRecord? {

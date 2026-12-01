@@ -10,9 +10,19 @@ final class LightBarView: NSView {
         var signal: Signal
     }
 
+    /// What the pointer is over.
+    enum HoverTarget: Equatable {
+        case light(agentID: String)
+        case caption
+        /// Padding and gaps: keeps whatever was shown, so moving from a light
+        /// down to its preview doesn't switch the preview away.
+        case none
+    }
+
     var onSelect: ((Agent) -> Void)?
     var onClickBackground: (() -> Void)?
     var onHover: ((Bool) -> Void)?
+    var onHoverTarget: ((HoverTarget) -> Void)?
     var menuProvider: (() -> NSMenu)?
     /// Called with true just before the right-click menu opens, false once it closes.
     var onContextMenu: ((Bool) -> Void)?
@@ -24,6 +34,8 @@ final class LightBarView: NSView {
     private var leds: [String: LEDLayer] = [:]
     private var separators: [CALayer] = []
     private var hitAreas: [(rect: NSRect, agent: Agent)] = []
+    private var captionMinX: CGFloat?
+    private var hoverTarget: HoverTarget = .none
 
     private var mouseDownPoint: NSPoint?
     private var didDrag = false
@@ -178,6 +190,7 @@ final class LightBarView: NSView {
         CATransaction.commit()
 
         // Caption, right of the lights.
+        captionMinX = layout.caption ? x + m.captionGap / 2 : nil
         caption.isHidden = !layout.caption
         if layout.caption, let captionText {
             CATransaction.begin()
@@ -207,13 +220,42 @@ final class LightBarView: NSView {
         trackingAreas.forEach(removeTrackingArea)
         addTrackingArea(NSTrackingArea(
             rect: bounds,
-            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
             owner: self
         ))
     }
 
-    override func mouseEntered(with event: NSEvent) { onHover?(true) }
-    override func mouseExited(with event: NSEvent) { onHover?(false) }
+    override func mouseEntered(with event: NSEvent) {
+        updateHoverTarget(event)
+        onHover?(true)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        hoverTarget = .none
+        onHover?(false)
+    }
+
+    override func mouseMoved(with event: NSEvent) { updateHoverTarget(event) }
+
+    private func updateHoverTarget(_ event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        let target: HoverTarget
+        if let hit = hitAreas.first(where: { $0.rect.contains(point) }) {
+            target = .light(agentID: hit.agent.id)
+        } else if let captionMinX, point.x >= captionMinX, capsuleFrame.contains(point) {
+            target = .caption
+        } else {
+            target = .none
+        }
+        guard target != hoverTarget else { return }
+        hoverTarget = target
+        onHoverTarget?(target)
+    }
+
+    /// The light's area, for pointing a popover at it.
+    func lightRect(for agentID: String) -> NSRect? {
+        hitAreas.first { $0.agent.id == agentID }?.rect
+    }
 
     override func mouseDown(with event: NSEvent) {
         mouseDownPoint = event.locationInWindow

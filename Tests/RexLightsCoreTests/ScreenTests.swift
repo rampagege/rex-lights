@@ -1,0 +1,271 @@
+import Foundation
+import Testing
+@testable import RexLightsCore
+
+// Shaped like `rex capture --format=html` (rex 0.1.0-preview.25): an outer
+// pre div (every newline in it ends a screen line, the first one too), inline
+// divs for styles, numeric entities for non-ASCII text, and a link whose tags
+// cross a div's.
+private let sampleHTML = """
+<div style="font-family: monospace; white-space: pre;">
+<div style="display: inline;color: rgb(255, 255, 255);">&#9210; </div><div style="display: inline;color: rgb(177, 185, 249);">Read</div>(src/app.ts)
+  <div style="display: inline;color: rgb(153, 153, 153);">&#9151;  Read </div><div style="display: inline;color: rgb(153, 153, 153);font-weight: bold;">182</div><div style="display: inline;color: rgb(153, 153, 153);"> lines</div>
+&#20013;&#25991; &amp; &lt;tag&gt; &quot;q&quot;
+<div style="display: inline;color: var(--vt-palette-12);"><a href="https://example.com">link</div></a> after
+<div style="display: inline;opacity: 0.5;">dim</div> <div style="display: inline;color: rgb(1, 2, 3);background-color: rgb(4, 5, 6);font-style: italic;">bg</div>
+</div>
+"""
+
+@Suite("Terminal HTML")
+struct TerminalHTMLTests {
+    @Test func readsLinesAndText() {
+        let lines = TerminalHTML.parse(sampleHTML)
+        let texts = lines.map(\.text)
+        #expect(texts == [
+            "",
+            "⏺ Read(src/app.ts)",
+            "  ⎿  Read 182 lines",
+            "中文 & <tag> \"q\"",
+            "link after",
+            "dim bg",
+        ])
+    }
+
+    @Test func readsStyles() {
+        let lines = TerminalHTML.parse(sampleHTML)
+        let read = lines[1].runs
+        #expect(read[0].style.foreground == .rgb(255, 255, 255))
+        #expect(read[1] == TermRun("Read", TermStyle(foreground: .rgb(177, 185, 249))))
+        #expect(read[2].style == TermStyle())
+
+        let bold = lines[2].runs.first { $0.text == "182" }
+        #expect(bold?.style.bold == true)
+        #expect(bold?.style.foreground == .rgb(153, 153, 153))
+
+        let link = lines[4].runs
+        #expect(link[0] == TermRun("link", TermStyle(foreground: .palette(12), link: true)))
+        #expect(link[1] == TermRun(" after", TermStyle()))
+
+        let last = lines[5].runs
+        #expect(last[0].style.faint)
+        let bg = last.first { $0.text == "bg" }
+        #expect(bg?.style == TermStyle(foreground: .rgb(1, 2, 3), background: .rgb(4, 5, 6), italic: true))
+    }
+
+    @Test func mergesNeighbouringRunsOfOneStyle() {
+        let html = #"<div style="display: inline;color: rgb(1, 1, 1);">a</div><div style="display: inline;color: rgb(1, 1, 1);">b</div>c"#
+        let runs = TerminalHTML.parse(html)[0].runs
+        #expect(runs == [TermRun("ab", TermStyle(foreground: .rgb(1, 1, 1))), TermRun("c")])
+    }
+
+    @Test func dropsTheCutFirstLineOfATail() {
+        let html = #"line="display: inline;">cut off</div>"# + "\nwhole line\nlast"
+        #expect(TerminalHTML.parse(html, partial: true).map(\.text) == ["whole line", "last"])
+    }
+
+    @Test func toleratesBrokenMarkup() {
+        #expect(TerminalHTML.parse("a < b &unknown; &#99999999; </div></div>x").map(\.text) == ["a x"])
+        #expect(TerminalHTML.parse("plain &unknown; text").map(\.text) == ["plain &unknown; text"])
+    }
+
+    @Test func screenKeepsTheLastRows() {
+        let html = (1...10).map { "line \($0)" }.joined(separator: "\n")
+        let screen = TerminalScreen(html: html, columns: 80, rows: 3)
+        #expect(screen.texts == ["line 8", "line 9", "line 10"])
+    }
+
+    @Test func parsesScreensOutput() throws {
+        let json = #"""
+        [{"block_id":"block:1","rows":2,"columns":100,"html":"a\nb\nc"},
+         {"block_id":"block:2"},
+         {"block_id":"block:3","rows":5,"columns":80,"html":"x>cut\nkept","partial":true}]
+        """#
+        let screens = try RexParser.parseScreens(Data(json.utf8))
+        #expect(screens["block:1"]?.texts == ["b", "c"])
+        #expect(screens["block:1"]?.columns == 100)
+        #expect(screens["block:2"] == nil)
+        #expect(screens["block:3"]?.texts == ["kept"])
+        #expect(screens["block:1"]?.agentInFront == false)
+    }
+
+    @Test func knowsWhetherTheAgentIsInFront() throws {
+        let json = #"""
+        [{"block_id":"b1","rows":2,"columns":80,"html":"x","foreground_pid":42,"owner_pids":[42]},
+         {"block_id":"b2","rows":2,"columns":80,"html":"x","foreground_pid":7,"owner_pids":[42]},
+         {"block_id":"b3","rows":2,"columns":80,"html":"x","owner_pids":{}}]
+        """#
+        let screens = try RexParser.parseScreens(Data(json.utf8))
+        #expect(screens["b1"]?.agentInFront == true)
+        #expect(screens["b2"]?.agentInFront == false)   // the agent exited; a shell is in front
+        #expect(screens["b3"]?.agentInFront == false)   // unknown counts as no
+    }
+
+    @Test func unknownSizeKeepsABoundedTail() {
+        let html = (1...1000).map { "line \($0)" }.joined(separator: "\n")
+        let screen = TerminalScreen(html: html, columns: 80, rows: 0)
+        #expect(screen.lines.count == TerminalScreen.fallbackRows)
+        #expect(screen.texts.last == "line 1000")
+    }
+}
+
+@Suite("Screen script")
+struct ScreenScriptTests {
+    @Test func validTargetsGoIntoTheScript() {
+        let target = ScreenTarget(sessionID: "session:01a22a6d-de2d-72e2", blockID: "block:01a22a6d-de2d-73eb")
+        #expect(target.isValid)
+        let script = RexScripts.screens([target])
+        #expect(script.contains(#"{ s = "session:01a22a6d-de2d-72e2", b = "block:01a22a6d-de2d-73eb" }"#))
+    }
+
+    @Test func oddIDsAreLeftOut() {
+        let bad = ScreenTarget(sessionID: "s\"; os.exit() --", blockID: "block:1")
+        #expect(!bad.isValid)
+        #expect(!RexScripts.screens([bad]).contains("os.exit"))
+        #expect(!ScreenTarget(sessionID: "", blockID: "b").isValid)
+        #expect(!ScreenTarget(sessionID: "s", blockID: "b c").isValid)
+    }
+}
+
+// MARK: - Prompts
+
+private let claudePermission = """
+⏺ Bash(npm test -- webhooks/payment)
+  ⎿  Running…
+
+────────────────────────────────────────────────────────────────
+ Bash command
+
+   npm test -- webhooks/payment
+   Run the payment webhook tests
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and don't ask again for npm test commands in
+      /Users/me/work/billing-api
+   3. No, and tell Claude what to do differently (esc)
+
+""".components(separatedBy: "\n")
+
+@Suite("Choice prompts")
+struct ChoicePromptTests {
+    @Test func readsClaudeCodePermissionPrompt() throws {
+        let prompt = try #require(ChoicePrompt.detect(in: claudePermission))
+        #expect(prompt.question == "Do you want to proceed?")
+        #expect(prompt.options.map(\.number) == [1, 2, 3])
+        #expect(prompt.options[0].label == "Yes")
+        #expect(prompt.options[1].label == "Yes, and don't ask again for npm test commands in /Users/me/work/billing-api")
+        #expect(prompt.options[2].label == "No, and tell Claude what to do differently (esc)")
+        #expect(prompt.selected == 0)
+    }
+
+    @Test func followsTheCursor() throws {
+        var lines = claudePermission
+        lines[10] = "   1. Yes"
+        lines[11] = " ❯ 2. Yes, and don't ask again for npm test commands in"
+        let prompt = try #require(ChoicePrompt.detect(in: lines))
+        #expect(prompt.selected == 1)
+        #expect(prompt.moves(to: 0) == ["up"])
+        #expect(prompt.moves(to: 1) == [])
+        #expect(prompt.moves(to: 2) == ["down"])
+        // The identity ignores where the cursor is.
+        #expect(prompt.identity == ChoicePrompt.detect(in: claudePermission)?.identity)
+    }
+
+    @Test func identityCoversWhatIsBeingApproved() throws {
+        let first = try #require(ChoicePrompt.detect(in: claudePermission))
+        #expect(first.context == ["Bash command", "npm test -- webhooks/payment", "Run the payment webhook tests"])
+        var other = claudePermission
+        other[6] = "   npm test -- webhooks/refunds"
+        let second = try #require(ChoicePrompt.detect(in: other))
+        // Same question, same options, different command: not the same prompt.
+        #expect(first.question == second.question)
+        #expect(first.options == second.options)
+        #expect(first.identity != second.identity)
+    }
+
+    @Test func ignoresYourOwnNumberedMessageInTheTranscript() {
+        // Claude Code shows what you typed with "> " in front.
+        let lines = """
+        > 1. Rename the handler
+          2. Delete the old migrations
+
+        ⏺ Which one should I start with?
+        ────────────────────────────────
+        ❯
+        ────────────────────────────────
+          ? for shortcuts
+        """.components(separatedBy: "\n")
+        #expect(ChoicePrompt.detect(in: lines) == nil)
+    }
+
+    @Test func ignoresAListWithTheInputBoxBelowIt() {
+        let lines = """
+        ⏺ Options:
+        ❯ 1. Keep going
+          2. Stop
+        ────────
+        ❯ continue with option 1
+        ────────
+        """.components(separatedBy: "\n")
+        #expect(ChoicePrompt.detect(in: lines) == nil)
+    }
+
+    @Test func readsCodexApproval() throws {
+        let lines = """
+        Would you like to run the following command?
+
+          $ npm run docs:build
+
+        › 1. Yes, proceed (y)
+          2. Yes, and don't ask again for this command (a)
+          3. No, and tell Codex what to do differently (esc)
+
+          Press enter to confirm or esc to cancel
+        """.components(separatedBy: "\n")
+        let prompt = try #require(ChoicePrompt.detect(in: lines))
+        #expect(prompt.options.count == 3)
+        #expect(prompt.options[0].label == "Yes, proceed (y)")
+        #expect(prompt.selected == 0)
+        #expect(prompt.question == "$ npm run docs:build")
+    }
+
+    @Test func ignoresNumberedListsWithoutACursor() {
+        let lines = """
+        ⏺ Here's the plan:
+          1. Add the retry helper
+          2. Wrap the Stripe call
+          3. Run the tests
+
+        ────────
+        ❯
+        ────────
+        """.components(separatedBy: "\n")
+        #expect(ChoicePrompt.detect(in: lines) == nil)
+    }
+
+    @Test func findsAPromptDrawnAtTheTopOfATallScreen() {
+        let lines = claudePermission + Array(repeating: "", count: 60)
+        #expect(ChoicePrompt.detect(in: lines)?.options.count == 3)
+    }
+
+    @Test func ignoresAPromptLeftHighInTheScrollback() {
+        let lines = claudePermission + (1...12).map { "output line \($0)" }
+        #expect(ChoicePrompt.detect(in: lines) == nil)
+    }
+
+    @Test func needsTwoOptionsFromOne() {
+        #expect(ChoicePrompt.detect(in: ["❯ 1. fix the build"]) == nil)
+        #expect(ChoicePrompt.detect(in: ["❯ 2. Yes", "  3. No"]) == nil)
+        #expect(ChoicePrompt.detect(in: ["❯ 1. Yes", "❯ 2. No"]) == nil)
+    }
+
+    @Test func parsesOptionLines() {
+        #expect(ChoicePrompt.optionLine(" ❯ 1. Yes")?.number == 1)
+        #expect(ChoicePrompt.optionLine(" ❯ 1. Yes")?.cursor == true)
+        #expect(ChoicePrompt.optionLine("   12) Twelve")?.label == "Twelve")
+        #expect(ChoicePrompt.optionLine("   2. Yes")?.labelColumn == 6)
+        #expect(ChoicePrompt.optionLine("1.5 million") == nil)
+        #expect(ChoicePrompt.optionLine("123. too many digits") == nil)
+        #expect(ChoicePrompt.optionLine("2.") == nil)
+    }
+}

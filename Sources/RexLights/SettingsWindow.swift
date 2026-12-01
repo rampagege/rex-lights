@@ -129,6 +129,24 @@ struct SettingsView: View {
             Toggle(L("When an agent finishes", "agent 完成时"), isOn: $settings.soundWhenFinished)
         }
 
+        Section {
+            Toggle(L("Show an agent's screen when hovering its light", "悬停灯珠时显示这个 agent 的画面"), isOn: $settings.hoverPreview)
+            Picker(L("Shortcut for every agent's screen", "打开所有 agent 画面的快捷键"), selection: $settings.overviewShortcut) {
+                ForEach(OverviewShortcut.allCases) { Text($0.label).tag($0) }
+            }
+            if let problem = settings.shortcutProblem {
+                Text(problem).font(.caption).foregroundStyle(.red)
+            }
+            Toggle(L("Answer prompts and reply from previews", "在预览里选确认选项、回复"), isOn: $settings.allowAnswers)
+        } header: {
+            Text(L("Screen previews", "画面预览"))
+        } footer: {
+            footer(L(
+                "Previews read the terminal's screen once a second while they're open, and keep nothing on disk. They show what's in the terminal, tokens included, so mind screen sharing. Before an option is picked, the screen is read again: if the prompt changed, or the agent is no longer the program in front, nothing is sent. On US keyboards ⌥` is also the accent key (à, è); pick another shortcut if you type those.",
+                "预览打开时每秒读一次终端画面，不写磁盘。画面里有什么就显示什么（包括 token），屏幕共享时注意。选选项之前会重新读一次画面：确认框变了，或前台已经不是 agent，就不发送。美式键盘上 ⌥` 也是输入 à、è 的重音键，常打这些字母的话换一个快捷键。"
+            ))
+        }
+
         Section(L("System", "系统")) {
             Picker(L("Language", "语言"), selection: $settings.language) {
                 Text(Lang.systemIsChinese ? L("System (中文)", "跟随系统（中文）") : L("System (English)", "跟随系统（English）"))

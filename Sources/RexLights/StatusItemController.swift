@@ -27,6 +27,7 @@ struct MenuBuilder {
     let library: PetLibrary
     let resetPositions: () -> Void
     let openSettings: () -> Void
+    let openOverview: () -> Void
 
     func make() -> NSMenu {
         let menu = NSMenu()
@@ -44,6 +45,14 @@ struct MenuBuilder {
             menu.addItem(item)
         }
 
+        menu.addItem(.separator())
+        let overview = ActionMenuItem(L("All Agents' Screens…", "所有 agent 的画面…"), handler: openOverview)
+        if let key = settings.overviewShortcut.menuKey, settings.shortcutProblem == nil {
+            // Shown for reference; the shortcut itself is system-wide.
+            overview.keyEquivalent = key.key
+            overview.keyEquivalentModifierMask = key.modifiers
+        }
+        menu.addItem(overview)
         menu.addItem(.separator())
         menu.addItem(ActionMenuItem(L("Show Light Bar", "显示灯条"), state: settings.barVisible) { [settings] in
             settings.barVisible.toggle()

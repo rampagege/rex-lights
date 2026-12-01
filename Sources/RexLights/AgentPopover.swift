@@ -1,12 +1,44 @@
 import AppKit
+import Observation
 import RexLightsCore
 import SwiftUI
 
-/// The agent list that opens when hovering over the bar or the pet, and
-/// closes once the pointer has left both the anchor window and the popover.
+/// What the hover popover shows: the agent list, or one agent's screen.
+@MainActor
+@Observable
+final class PopoverContent {
+    /// Set while the pointer rests on a light and previews are on.
+    var previewAgentID: String?
+}
+
+/// The popover's root: switches between the list and a preview card.
+struct BarPopoverView: View {
+    let monitor: AgentMonitor
+    let feed: ScreenFeed?
+    let content: PopoverContent
+    let onSelect: (Agent) -> Void
+    let onClose: () -> Void
+
+    var body: some View {
+        Group {
+            if let id = content.previewAgentID, let feed {
+                AgentPreviewCard(monitor: monitor, feed: feed, agentID: id, onJump: onSelect)
+            } else {
+                AgentListView(monitor: monitor, onSelect: onSelect)
+            }
+        }
+        .onExitCommand(perform: onClose)
+    }
+}
+
+/// The popover that opens when hovering over the bar or the pet: the agent
+/// list, or (over a light) that agent's live screen. It closes once the
+/// pointer has left both the anchor window and the popover, unless someone
+/// is typing a reply in it.
 @MainActor
 final class AgentPopover: NSObject, NSPopoverDelegate {
     private let popover = NSPopover()
+    let content = PopoverContent()
     private var hoverTask: Task<Void, Never>?
     private var closeTimer: Timer?
     private var outsideSince: Date?
@@ -14,18 +46,36 @@ final class AgentPopover: NSObject, NSPopoverDelegate {
     private var anchorRect: () -> NSRect = { .zero }
     /// True while a right-click menu is open: one popup at a time.
     private var suppressed = false
+    private var resignObserver: NSObjectProtocol?
+    /// What to show when the popover opens. The content only follows it
+    /// while the popover is shown: a hidden card would keep reading screens.
+    private var pendingPreviewAgentID: String?
 
-    init(monitor: AgentMonitor, onSelect: @escaping (Agent) -> Void) {
+    init(monitor: AgentMonitor, feed: ScreenFeed? = nil, onSelect: @escaping (Agent) -> Void) {
         super.init()
-        let host = NSHostingController(rootView: AgentListView(monitor: monitor) { [weak self] agent in
-            self?.close()
-            onSelect(agent)
-        })
+        let host = NSHostingController(rootView: BarPopoverView(
+            monitor: monitor, feed: feed, content: content,
+            onSelect: { [weak self] agent in
+                self?.close()
+                onSelect(agent)
+            },
+            onClose: { [weak self] in self?.close() }
+        ))
         host.sizingOptions = .preferredContentSize
         popover.contentViewController = host
         popover.behavior = .applicationDefined
         popover.animates = true
         popover.delegate = self
+
+        // Clicking another app ends a reply in progress.
+        resignObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didResignActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.isTyping else { return }
+                self.close()
+            }
+        }
     }
 
     var isShown: Bool { popover.isShown }
@@ -41,10 +91,22 @@ final class AgentPopover: NSObject, NSPopoverDelegate {
         }
     }
 
+    /// Switches between the list (nil) and an agent's preview, and moves the
+    /// popover's arrow to `rect`. Ignored while a reply is being typed.
+    func retarget(previewAgentID: String?, rect: @escaping () -> NSRect) {
+        guard !isTyping else { return }
+        anchorRect = rect
+        pendingPreviewAgentID = previewAgentID
+        guard popover.isShown else { return }
+        if content.previewAgentID != previewAgentID { content.previewAgentID = previewAgentID }
+        popover.positioningRect = rect()
+    }
+
     func show(from view: NSView, rect: @escaping () -> NSRect) {
         guard !suppressed, !popover.isShown, let window = view.window, window.isVisible else { return }
         anchorView = view
         anchorRect = rect
+        content.previewAgentID = pendingPreviewAgentID
         let screen = window.screen?.visibleFrame ?? .zero
         // Open toward the larger part of the screen.
         let edge: NSRectEdge = window.frame.midY > screen.midY ? .minY : .maxY
@@ -66,6 +128,12 @@ final class AgentPopover: NSObject, NSPopoverDelegate {
         if popover.isShown { popover.performClose(nil) }
     }
 
+    /// A reply field in the popover has the keyboard.
+    private var isTyping: Bool {
+        guard popover.isShown, let window = popover.contentViewController?.view.window else { return false }
+        return window.isKeyWindow && window.firstResponder is NSTextView
+    }
+
     private func startCloseTimer() {
         closeTimer?.invalidate()
         outsideSince = nil
@@ -83,7 +151,7 @@ final class AgentPopover: NSObject, NSPopoverDelegate {
         let point = NSEvent.mouseLocation
         let inAnchor = anchorView?.window?.frame.contains(point) ?? false
         let inPopover = popover.contentViewController?.view.window?.frame.insetBy(dx: -6, dy: -6).contains(point) ?? false
-        if inAnchor || inPopover {
+        if inAnchor || inPopover || isTyping {
             outsideSince = nil
         } else if let since = outsideSince {
             if Date().timeIntervalSince(since) > 0.45 { close() }
@@ -95,6 +163,9 @@ final class AgentPopover: NSObject, NSPopoverDelegate {
     func popoverDidClose(_ notification: Notification) {
         closeTimer?.invalidate()
         closeTimer = nil
+        // Stop reading the screen; the next hover decides what to show.
+        content.previewAgentID = nil
+        pendingPreviewAgentID = nil
     }
 }
 
@@ -117,6 +188,8 @@ final class FloatingPanel: NSPanel {
         hidesOnDeactivate = false
         isMovable = true
         isReleasedWhenClosed = false
+        // Lets views follow the pointer (which light it's on).
+        acceptsMouseMovedEvents = true
     }
 
     override var canBecomeKey: Bool { false }
