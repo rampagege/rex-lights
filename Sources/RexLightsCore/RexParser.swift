@@ -38,8 +38,9 @@ public enum RexParser {
         case "active_window_changed":
             guard let windowID = eventPayload["window_id"] as? String else { return .ignored }
             return .activeWindowChanged(sessionID: sessionID, windowID: windowID)
-        case "block_created", "window_created", "window_closed", "window_label_changed",
-             "session_label_changed", "session_view_changed":
+        case "window_created", "window_closed":
+            return .windowsChanged(sessionID: sessionID)
+        case "block_created", "window_label_changed", "session_label_changed", "session_view_changed":
             return .structural
         default:
             // client_connected/disconnected etc. Ignoring client events matters:

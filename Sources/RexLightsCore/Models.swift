@@ -112,6 +112,10 @@ public enum RexEvent: Sendable, Equatable {
     /// A client resized the terminal, which Rex.app does whenever it puts a
     /// terminal on screen (tab switch or session switch).
     case blockShown(sessionID: String, blockID: String)
+    /// A tab was closed in, moved out of or moved into a session. Rex then
+    /// picks that session's active tab by itself, so the
+    /// `activeWindowChanged` that follows isn't someone switching tabs.
+    case windowsChanged(sessionID: String)
     /// Sessions, windows or layout changed; a fresh snapshot is needed.
     case structural
     case ignored

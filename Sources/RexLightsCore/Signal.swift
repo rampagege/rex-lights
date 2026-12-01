@@ -56,6 +56,28 @@ public struct SignalPolicy: Sendable {
     }
 }
 
+/// Tells someone switching tabs from Rex choosing a session's active tab
+/// itself, which it does right after a tab closes or moves to another
+/// session, whether or not anyone is looking at that session. Only the
+/// first counts as looking at the tab.
+public struct TabSwitchFilter: Sendable {
+    /// How long after a tab leaves or arrives an active-tab change is Rex's.
+    public static let quietPeriod: TimeInterval = 1
+
+    private var windowsChangedAt: [String: Date] = [:]
+
+    public init() {}
+
+    public mutating func windowsChanged(sessionID: String, at date: Date) {
+        windowsChangedAt[sessionID] = date
+    }
+
+    public func isPersonSwitching(sessionID: String, at date: Date) -> Bool {
+        guard let changed = windowsChangedAt[sessionID] else { return true }
+        return date.timeIntervalSince(changed) >= Self.quietPeriod
+    }
+}
+
 /// Decides when a result counts as seen without the user clicking it.
 public enum SeenRules {
     /// Finished or failed agents in the tab on screen count as seen while

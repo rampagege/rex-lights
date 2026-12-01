@@ -75,12 +75,20 @@ public struct RexModel: Sendable, Equatable {
             blocks[blockID] = nil
             return false
 
-        case .structural:
+        case .structural, .windowsChanged:
             return true
 
         case .activeWindowChanged, .blockShown, .ignored:
             return false
         }
+    }
+
+    /// The tab a terminal that Rex reports in `sessionID` is in, or nil when
+    /// the model has it in another session: its tab was just moved, and the
+    /// tab on record is the one it left.
+    public func shownWindow(sessionID: String, blockID: String) -> String? {
+        guard let block = blocks[blockID], block.sessionID == sessionID else { return nil }
+        return block.windowID
     }
 
     /// Every record as a light, in a stable order: by session, then by block

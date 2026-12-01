@@ -38,6 +38,7 @@ final class AgentMonitor {
     /// The tab Rex.app showed most recently, from `size_changed` and
     /// `active_window_changed`.
     @ObservationIgnored private var visibleWindowID: String?
+    @ObservationIgnored private var tabSwitches = TabSwitchFilter()
     @ObservationIgnored private var activationObserver: NSObjectProtocol?
 
     private var policy: SignalPolicy {
@@ -174,13 +175,24 @@ final class AgentMonitor {
 
     private func handle(_ event: RexEvent) {
         switch event {
-        case let .activeWindowChanged(_, windowID):
-            windowShown(windowID)
+        case let .activeWindowChanged(sessionID, windowID):
+            // After a tab closes or moves, Rex picks a new active tab in that
+            // session even when nobody is looking at it: not a sign of anyone
+            // looking at the tab (it would turn its results grey for good).
+            if tabSwitches.isPersonSwitching(sessionID: sessionID, at: Date()) { windowShown(windowID) }
             return
-        case let .blockShown(_, blockID):
+        case let .windowsChanged(sessionID):
+            tabSwitches.windowsChanged(sessionID: sessionID, at: Date())
+        case let .blockShown(sessionID, blockID):
             // Rex.app resizes a terminal when it puts it on screen. Unlike
-            // active_window_changed, this also fires on session switches.
-            if let windowID = model.blocks[blockID]?.windowID { windowShown(windowID) }
+            // active_window_changed, this also fires on session switches. A
+            // terminal whose tab just moved has its old tab on record until
+            // the next snapshot; that tab isn't the one being looked at.
+            if let windowID = model.shownWindow(sessionID: sessionID, blockID: blockID) {
+                windowShown(windowID)
+            } else if model.blocks[blockID] != nil {
+                requestSnapshot(after: 0.4)
+            }
             return
         default:
             break
@@ -188,8 +200,9 @@ final class AgentMonitor {
         if model.apply(event) {
             requestSnapshot(after: 0.4)
         }
-        if event != .structural {
-            recompute()
+        switch event {
+        case .structural, .windowsChanged: break
+        default: recompute()
         }
     }
 

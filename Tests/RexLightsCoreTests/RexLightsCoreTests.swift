@@ -258,6 +258,45 @@ struct PresentationTests {
 struct SeenTests {
     // Captured: Rex.app resizes a terminal each time it is shown, including on
     // session switches, which emit no active_window_changed.
+    // Captured from session.transfer_window (what Rex.app does when a tab
+    // moves to another session): each session reports the tab leaving or
+    // arriving, then Rex picks that session's active tab by itself, whether
+    // or not anyone is looking at the session.
+    @Test func tabsLeavingOrArrivingAreTheirOwnEvent() {
+        let closed = #"{"type":"session_event","payload":{"session_id":"s1","event":{"type":"window_closed","payload":{"window_id":"w1"}}}}"#
+        #expect(RexParser.parseEvent(Data(closed.utf8)) == .windowsChanged(sessionID: "s1"))
+        let created = #"{"type":"session_event","payload":{"session_id":"s2","event":{"type":"window_created","payload":{"window_id":"w1","label":"Window 1"}}}}"#
+        #expect(RexParser.parseEvent(Data(created.utf8)) == .windowsChanged(sessionID: "s2"))
+
+        var model = RexModel()
+        let needsSnapshot = model.apply(.windowsChanged(sessionID: "s1"))
+        #expect(needsSnapshot)
+    }
+
+    @Test func activeTabPickedByRexAfterATabLeftIsNotASwitch() {
+        let t0 = Date(timeIntervalSince1970: 1_000)
+        var filter = TabSwitchFilter()
+        #expect(filter.isPersonSwitching(sessionID: "s1", at: t0))
+        filter.windowsChanged(sessionID: "s1", at: t0)
+        #expect(!filter.isPersonSwitching(sessionID: "s1", at: t0.addingTimeInterval(0.05)))
+        #expect(filter.isPersonSwitching(sessionID: "s2", at: t0.addingTimeInterval(0.05)))
+        #expect(filter.isPersonSwitching(sessionID: "s1", at: t0.addingTimeInterval(TabSwitchFilter.quietPeriod + 0.01)))
+    }
+
+    @Test func resizeOfAMovedTerminalDoesNotPointAtItsOldTab() throws {
+        var model = RexModel()
+        let record = StatusRecord(id: "", state: .done)
+        model.apply(snapshot: RexSnapshot(
+            sessions: [SessionInfo(id: "s1", label: "old", order: 0)],
+            windows: [WindowInfo(id: "w1", label: nil, index: 0)],
+            blocks: [BlockInfo(id: "b1", sessionID: "s1", windowID: "w1", records: ["": record])]
+        ))
+        #expect(model.shownWindow(sessionID: "s1", blockID: "b1") == "w1")
+        // The tab moved to s2 and the snapshot hasn't caught up yet.
+        #expect(model.shownWindow(sessionID: "s2", blockID: "b1") == nil)
+        #expect(model.shownWindow(sessionID: "s1", blockID: "nope") == nil)
+    }
+
     @Test func sizeChangedMeansBlockIsShown() {
         let line = #"{"type":"session_event","payload":{"session_id":"s1","event":{"type":"block_event","payload":{"block_id":"b1","creator_name":"com.superlogical.terminal","name":"size_changed","payload":{"columns":216,"rows":89,"owner":"client:x"}}}}}"#
         #expect(RexParser.parseEvent(Data(line.utf8)) == .blockShown(sessionID: "s1", blockID: "b1"))
