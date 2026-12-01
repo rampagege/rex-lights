@@ -30,6 +30,7 @@ Each part can be turned off in Settings.
 - **Desktop pet**: its mood follows the most urgent state: sleeping, working, hopping with a "!", failed, happy, offline. Click it to jump to the agent that needs you most. Built in are Rexy (the default), Orange Cat, Glimmer, Inko, Beep and Glowblob, and you can [make your own](#custom-pets).
 - **Screen previews**: hover a light to see the agent's terminal; when it asks for approval, its numbered options become buttons.
 - **Overview**: the grid button or ⌥` shows every agent's screen at once.
+- **Keyboard**: on a preview with a prompt, 1–9 answer; in the overview, arrows pick a screen, Return jumps, 1–9 answer; ⌥⇧` jumps to the agent that needs you (again for the next one).
 
 <table>
   <tr>
@@ -60,7 +61,7 @@ You need macOS 14 or later and [Rex](https://www.superlogical.com/rex).
 
 ## Using it
 
-- **Hover a light** to see that agent's screen live (the bottom of its terminal) without switching to it.
+- **Hover a light** to see that agent's screen live (the bottom of its terminal) without switching to it. Cards show the project folder the agent works in.
 - **Hover the caption or the pet** for a list of agents with their title, session, tab, latest message and how long ago.
 - **Other machines**: agents on the machines Rex is connected to (`rex hosts`, say a Mac mini over Tailscale) show up too, with the machine after the session name ("quiet-sierra · mac-mini"). Previews, answers and jumps go to that machine. A machine that can't be reached just drops its lights for the moment.
 - **The caption** starts hidden. Hover the bar and a › appears after the lights; click it to show the caption, and the ‹ in the same place hides it again (the same switch as Settings → Light Bar → Show Captions).
@@ -72,6 +73,7 @@ You need macOS 14 or later and [Rex](https://www.superlogical.com/rex).
 **Answering from a preview** (Settings → Screen Previews; can be turned off):
 
 - When an agent is waiting for you (`blocked`), the numbered options at the bottom of its screen (Claude Code's "Do you want to proceed? ❯ 1. Yes …", Codex's approval box) become buttons. Click one to choose it.
+- With the pointer on the preview, 1–9 pick an option too (those keys are taken only while it's there); in the overview, pick a screen with the arrows and press 1–9.
 - With no options there's a reply box instead; Return sends the line to the agent.
 - Safety: only a numbered list with a cursor (❯ or ›) right at the bottom of the screen counts. The screen is read again before anything is sent, and nothing is sent if the prompt changed. The cursor is moved with the arrow keys and checked once more to be on the option you clicked before Return is pressed.
 - Screens are read once a second, only while a preview is open, and kept in memory only, never on disk.
