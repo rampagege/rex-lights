@@ -39,6 +39,10 @@ final class AgentMonitor {
     @ObservationIgnored private var activationObserver: NSObjectProtocol?
     /// The label of this Mac's Rex.app, which it also uses on other hosts.
     @ObservationIgnored private var appLabel: String?
+    /// When the demo started (`--demo`): made-up agents instead of Rex.
+    @ObservationIgnored private var demoStart: Date?
+    /// A demo frozen at this second of the script, if any.
+    @ObservationIgnored private var demoHold: TimeInterval?
 
     private var policy: SignalPolicy {
         SignalPolicy(freshDone: settings.finishedMinutes * 60, freshError: max(settings.finishedMinutes * 60, 2 * 60 * 60))
@@ -116,6 +120,25 @@ final class AgentMonitor {
         ) { _ in
             MainActor.assumeIsolated { self.recompute() }
         }
+    }
+
+    /// Shows `DemoScript`'s made-up agents instead of connecting to Rex,
+    /// for README recordings. No sounds, nothing sent anywhere. With `hold`,
+    /// the script stays at that second.
+    func startDemo(hold: TimeInterval? = nil) {
+        let start = Date()
+        demoStart = start
+        demoHold = hold
+        connection = .connected
+        recompute(silently: true)
+        let tick = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { _ in
+            MainActor.assumeIsolated {
+                if DemoScript.agents(at: hold ?? Date().timeIntervalSince(start), start: start) != self.agents {
+                    self.recompute(silently: true)
+                }
+            }
+        }
+        timers = [tick]
     }
 
     func stop() {
@@ -234,7 +257,8 @@ final class AgentMonitor {
 
     func recompute(silently: Bool = false) {
         now = Date()
-        let newAgents = links.flatMap { $0.model.agents(host: $0.host) }
+        let newAgents = demoStart.map { DemoScript.agents(at: demoHold ?? now.timeIntervalSince($0), start: $0) }
+            ?? links.flatMap { $0.model.agents(host: $0.host) }
         // A result that lands in the tab you're looking at is seen at once.
         for agent in SeenRules.seen(agents: newAgents, visibleWindowID: visibleWindowID, rexIsFrontmost: rexIsFrontmost) {
             acknowledged[agent.id] = agent.updatedAt ?? now

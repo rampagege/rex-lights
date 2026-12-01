@@ -65,10 +65,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             overview?.applyHotKey()
             monitor.recompute()
         }
-        monitor.start()
+        let arguments = CommandLine.arguments
+        if arguments.contains("--demo") {
+            // Made-up agents for README recordings (scripts/readme-media.sh);
+            // no Rex, no update checks. --demo-hold N stays at second N.
+            let hold = arguments.firstIndex(of: "--demo-hold").flatMap { i in
+                arguments.indices.contains(i + 1) ? TimeInterval(arguments[i + 1]) : nil
+            }
+            monitor.startDemo(hold: hold)
+        } else {
+            monitor.start()
+            updater.start()
+        }
         updater.onChange = { [weak self] in self?.statusItem?.update() }
-        updater.start()
         if CommandLine.arguments.contains("--open-settings") { settingsWindow.show() }
+        // Debug aid: what "Update and Relaunch" in the menu does, without the click.
+        if CommandLine.arguments.contains("--install-update") {
+            Task { [updater] in
+                await updater.check()
+                if let release = updater.available { await updater.install(release) }
+            }
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -501,6 +518,33 @@ if arguments.dropFirst().first == "pet-preview" {
         FileHandle.standardError.write(Data("\(error.localizedDescription)\n".utf8))
         exit(1)
     }
+}
+if arguments.dropFirst().first == "readme-icon", arguments.count == 3 {
+    // RexLights readme-icon OUT.png: the menu bar icon as the demo shows it
+    // while one agent needs you, drawn by the same code at 2× on a dark menu
+    // bar. Used by scripts/readme-media.sh.
+    let now = Date()
+    var counts: [Signal: Int] = [:]
+    for agent in DemoScript.agents(at: 6, start: now) {
+        counts[SignalPolicy().signal(for: agent, now: now, acknowledgedAt: nil), default: 0] += 1
+    }
+    let icon = StatusItemController.icon(segments: MenuBarSummary.segments(counts: counts, showIdle: true), offline: false)
+    let size = NSSize(width: ceil(icon.size.width) + 24, height: 24)
+    let pixels = NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: Int(size.width) * 2, pixelsHigh: Int(size.height) * 2, bitsPerSample: 8,
+        samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+    )!
+    pixels.size = size
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: pixels)
+    NSColor(white: 0.13, alpha: 1).setFill()
+    NSRect(origin: .zero, size: size).fill()
+    NSAppearance(named: .darkAqua)?.performAsCurrentDrawingAppearance {
+        icon.draw(in: NSRect(x: 12, y: (size.height - icon.size.height) / 2, width: icon.size.width, height: icon.size.height))
+    }
+    NSGraphicsContext.restoreGraphicsState()
+    try? pixels.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: arguments[2]))
+    exit(0)
 }
 // Release tooling, used by scripts/release.sh.
 switch arguments.dropFirst().first {
