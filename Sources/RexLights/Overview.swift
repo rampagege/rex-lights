@@ -349,17 +349,15 @@ struct OverviewCard: View {
         }
     }
 
-    /// Small enough to show a good part of the screen, big enough to read.
-    private var fontSize: CGFloat {
-        let fit = width / (CGFloat(max(screen?.columns ?? 120, 40)) * 0.6)
-        return min(8, max(5.5, fit))
-    }
+    /// Big enough to read; the screen is rewrapped to the card, so a wide
+    /// terminal shows its latest lines instead of shrinking to fit.
+    static let fontSize: CGFloat = 10
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button(action: onJump) {
                 VStack(alignment: .leading, spacing: 0) {
-                    TerminalView(screen: screen, fontSize: fontSize)
+                    TerminalView(screen: screen, fontSize: Self.fontSize, reflow: true)
                         .frame(width: width, height: (width * 0.56).rounded())
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 8) {

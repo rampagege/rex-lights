@@ -255,3 +255,98 @@ public enum TerminalHTML {
         return nil
     }
 }
+
+// MARK: - Reflowing
+
+extension TerminalScreen {
+    /// The bottom of the screen rewrapped to `columns`, for a view too narrow
+    /// for the terminal: trailing spaces and blank lines at the bottom go,
+    /// long lines wrap (after a space where one is late enough), rules are
+    /// cut to the width, and only the last `maxLines` lines are kept.
+    public func reflowed(columns: Int, maxLines: Int) -> [TermLine] {
+        let columns = max(columns, 1)
+        var source = lines.map { $0.trimmingTrailingSpaces() }
+        while let last = source.last, last.text.isEmpty { source.removeLast() }
+        // Every line becomes at least one, so older ones can't show anyway.
+        source = Array(source.suffix(max(maxLines, 0)))
+        let wrapped = source.flatMap { $0.wrapped(columns: columns) }
+        return Array(wrapped.suffix(max(maxLines, 0)))
+    }
+}
+
+extension TermLine {
+    /// Columns a character takes in a terminal: two for CJK and emoji.
+    static func width(_ character: Character) -> Int {
+        guard let value = character.unicodeScalars.first?.value else { return 1 }
+        switch value {
+        case 0x1100...0x115F, 0x2E80...0x303E, 0x3041...0x33FF, 0x3400...0x4DBF, 0x4E00...0x9FFF,
+             0xA000...0xA4CF, 0xAC00...0xD7A3, 0xF900...0xFAFF, 0xFE30...0xFE4F, 0xFF00...0xFF60,
+             0xFFE0...0xFFE6, 0x1F300...0x1F64F, 0x1F900...0x1F9FF, 0x20000...0x3FFFD:
+            return 2
+        default:
+            return 1
+        }
+    }
+
+    func trimmingTrailingSpaces() -> TermLine {
+        var runs = self.runs
+        while let last = runs.last {
+            var text = last.text
+            while let c = text.last, c == " " || c == "\u{00A0}" { text.removeLast() }
+            if text.isEmpty {
+                runs.removeLast()
+            } else {
+                runs[runs.count - 1].text = text
+                break
+            }
+        }
+        return TermLine(runs)
+    }
+
+    /// A line drawn only with box-drawing characters (a separator).
+    var isRule: Bool {
+        let scalars = text.unicodeScalars.filter { $0 != " " }
+        return scalars.count >= 3 && scalars.allSatisfy { (0x2500...0x257F).contains($0.value) }
+    }
+
+    func wrapped(columns: Int) -> [TermLine] {
+        let cells = runs.flatMap { run in run.text.map { (character: $0, style: run.style) } }
+        var result: [TermLine] = []
+        var rest = cells[...]
+        while true {
+            var used = 0
+            var fits = 0
+            for cell in rest {
+                let w = Self.width(cell.character)
+                if used + w > columns { break }
+                used += w
+                fits += 1
+            }
+            if fits >= rest.count || isRule {
+                // A rule is cut to the width; anything else that fits ends here.
+                result.append(Self.build(rest.prefix(isRule ? fits : rest.count)))
+                break
+            }
+            var cut = max(fits, 1)
+            if let space = rest.prefix(fits).lastIndex(where: { $0.character == " " }) {
+                let afterSpace = space - rest.startIndex + 1
+                if afterSpace >= fits / 2 { cut = afterSpace }
+            }
+            result.append(Self.build(rest.prefix(cut)))
+            rest = rest.dropFirst(cut)
+        }
+        return result
+    }
+
+    static func build<S: Sequence>(_ cells: S) -> TermLine where S.Element == (character: Character, style: TermStyle) {
+        var runs: [TermRun] = []
+        for cell in cells {
+            if let last = runs.last, last.style == cell.style {
+                runs[runs.count - 1].text.append(cell.character)
+            } else {
+                runs.append(TermRun(String(cell.character), cell.style))
+            }
+        }
+        return TermLine(runs)
+    }
+}

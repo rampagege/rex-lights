@@ -8,6 +8,9 @@ import SwiftUI
 struct TerminalView: View {
     let screen: TerminalScreen?
     let fontSize: CGFloat
+    /// Rewrap the bottom of the screen to the view's width instead of
+    /// cutting the right side off: for views much narrower than the terminal.
+    var reflow = false
 
     static let background = Color(nsColor: TerminalPalette.background)
 
@@ -17,11 +20,28 @@ struct TerminalView: View {
         Self.background
             .overlay(alignment: .bottomLeading) {
                 if let screen {
-                    Text(TerminalPalette.attributed(screen, fontSize: fontSize))
-                        .lineSpacing(0)
-                        .fixedSize()
-                        .padding(.horizontal, max(4, fontSize * 0.9))
-                        .padding(.vertical, max(3, fontSize * 0.6))
+                    if reflow {
+                        GeometryReader { geo in
+                            Text(TerminalPalette.attributed(fitted(screen, in: geo.size), fontSize: fontSize))
+                                .lineSpacing(0)
+                                .fixedSize()
+                                .padding(.horizontal, horizontalPadding)
+                                .padding(.vertical, verticalPadding)
+                                .frame(width: geo.size.width, height: geo.size.height, alignment: .bottomLeading)
+                        }
+                        // Older lines fade out at the top rather than being cut in half.
+                        .overlay(alignment: .top) {
+                            LinearGradient(colors: [Self.background, Self.background.opacity(0)], startPoint: .top, endPoint: .bottom)
+                                .frame(height: fontSize * 2)
+                                .allowsHitTesting(false)
+                        }
+                    } else {
+                        Text(TerminalPalette.attributed(screen, fontSize: fontSize))
+                            .lineSpacing(0)
+                            .fixedSize()
+                            .padding(.horizontal, horizontalPadding)
+                            .padding(.vertical, verticalPadding)
+                    }
                 }
             }
             .overlay {
@@ -35,6 +55,18 @@ struct TerminalView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(L("Terminal screen", "终端画面"))
         .accessibilityValue(screen.map { $0.texts.suffix(6).joined(separator: "\n") } ?? "")
+    }
+
+    private var horizontalPadding: CGFloat { max(4, fontSize * 0.9) }
+    private var verticalPadding: CGFloat { max(3, fontSize * 0.6) }
+
+    /// As many columns and lines as fit in `size` at this font size.
+    private func fitted(_ screen: TerminalScreen, in size: CGSize) -> TerminalScreen {
+        let metrics = TerminalPalette.metrics(fontSize)
+        let columns = Int((size.width - horizontalPadding * 2) / metrics.cell)
+        // CJK falls back to a taller font; leave room so the top line isn't cut.
+        let rows = Int((size.height - verticalPadding * 2) / (metrics.line * 1.1))
+        return TerminalScreen(lines: screen.reflowed(columns: columns, maxLines: rows), columns: columns, rows: rows)
     }
 }
 
@@ -77,6 +109,13 @@ enum TerminalPalette {
 
     private static func hex(_ v: UInt32) -> NSColor {
         NSColor(srgbRed: CGFloat(v >> 16 & 0xFF) / 255, green: CGFloat(v >> 8 & 0xFF) / 255, blue: CGFloat(v & 0xFF) / 255, alpha: 1)
+    }
+
+    /// The width of one column and the height of one line of monospaced text.
+    static func metrics(_ fontSize: CGFloat) -> (cell: CGFloat, line: CGFloat) {
+        let font = NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
+        let cell = ("0" as NSString).size(withAttributes: [.font: font]).width
+        return (max(cell, 1), max(NSLayoutManager().defaultLineHeight(for: font), 1))
     }
 
     static func attributed(_ screen: TerminalScreen, fontSize: CGFloat) -> AttributedString {

@@ -269,3 +269,41 @@ struct ChoicePromptTests {
         #expect(ChoicePrompt.optionLine("2.") == nil)
     }
 }
+
+@Suite("Reflowing a screen to fit")
+struct ReflowTests {
+    private func screen(_ lines: [TermLine]) -> TerminalScreen {
+        TerminalScreen(lines: lines, columns: 216, rows: lines.count)
+    }
+
+    @Test func longLinesWrapAndKeepTheirStyle() {
+        let red = TermStyle(foreground: .rgb(255, 0, 0))
+        let line = TermLine([TermRun("abcdefgh"), TermRun("ijkl", red)])
+        let out = screen([line]).reflowed(columns: 5, maxLines: 10)
+        #expect(out.map(\.text) == ["abcde", "fghij", "kl"])
+        #expect(out[1].runs == [TermRun("fgh"), TermRun("ij", red)])
+        #expect(out[2].runs == [TermRun("kl", red)])
+    }
+
+    @Test func wrapsAtASpaceWhenThereIsOneLateEnough() {
+        let out = screen([TermLine([TermRun("hello wonderful world")])]).reflowed(columns: 12, maxLines: 10)
+        #expect(out.map(\.text) == ["hello ", "wonderful ", "world"])
+    }
+
+    @Test func wideCharactersTakeTwoColumns() {
+        let out = screen([TermLine([TermRun("中文测试ab")])]).reflowed(columns: 5, maxLines: 10)
+        #expect(out.map(\.text) == ["中文", "测试a", "b"])
+    }
+
+    @Test func rulesAreCutNotWrapped() {
+        let rule = String(repeating: "─", count: 216)
+        let out = screen([TermLine([TermRun(rule)]), TermLine([TermRun("> hi")])]).reflowed(columns: 40, maxLines: 10)
+        #expect(out.map(\.text) == [String(repeating: "─", count: 40), "> hi"])
+    }
+
+    @Test func dropsTrailingSpacesAndBlankBottomAndKeepsTheLastLines() {
+        let lines = (1...6).map { TermLine([TermRun("line \($0)   ")]) } + [TermLine([TermRun("    ")]), TermLine()]
+        let out = screen(lines).reflowed(columns: 40, maxLines: 3)
+        #expect(out.map(\.text) == ["line 4", "line 5", "line 6"])
+    }
+}
