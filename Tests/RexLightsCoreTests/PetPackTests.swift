@@ -95,7 +95,7 @@ struct PetManifestTests {
         #expect(!PetFileName.isValid("pet.json"))
         #expect(!PetFileName.isValid("cat.webp"))
 
-        #expect(PetPackName.problem("橘猫") == nil)
+        #expect(PetPackName.problem("三花猫") == nil)
         #expect(PetPackName.problem("My Cat 2") == nil)
         #expect(PetPackName.problem("") != nil)
         #expect(PetPackName.problem("..") != nil)
@@ -200,7 +200,8 @@ struct PetPackStoreTests {
             #expect(SampleCat.manifest.resolve(key)?.isFallback == false, "\(key) drawn")
         }
         let store = try tempStore()
-        _ = try store.save(name: SampleCat.name, manifest: SampleCat.manifest, files: files.mapValues { Data($0.utf8) })
-        #expect(store.packNames() == [SampleCat.name])
+        // Built-in names are reserved; a copy saves under another name.
+        _ = try store.save(name: "My Cat", manifest: SampleCat.manifest, files: files.mapValues { Data($0.utf8) })
+        #expect(store.packNames() == ["My Cat"])
     }
 }

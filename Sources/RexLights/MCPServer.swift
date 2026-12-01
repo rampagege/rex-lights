@@ -10,6 +10,9 @@ import RexLightsCore
 @MainActor
 final class MCPServer {
     private let store = PetPackStore()
+    /// The packs that ship with the app, as shipped (written on first use).
+    private lazy var builtinStore: PetPackStore =
+        (try? BuiltinPets.install()) ?? PetPackStore(root: BuiltinPets.defaultRoot, checksNames: false)
     private static let protocolVersions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 
     func run() {
@@ -211,10 +214,6 @@ final class MCPServer {
         return name
     }
 
-    private func isBuiltin(_ name: String) -> Bool {
-        PetPackName.isBuiltin(name)
-    }
-
     private var currentMark: String { L(" ← current", " ← 当前") }
 
     private func notFound(_ name: String) -> ToolError {
@@ -231,9 +230,14 @@ final class MCPServer {
                 ? L("Rex Lights is running.", "Rex Lights 正在运行。")
                 : L("Rex Lights isn't running; switching takes effect on next launch.", "Rex Lights 没在运行，切换会在下次启动时生效。"),
             "",
-            "- " + L("\(PetPackName.builtinName) (built-in, drawn in code, not editable)", "\(PetPackName.builtinName)（内置，代码画的，不能编辑）")
-                + (current.isEmpty ? currentMark : ""),
         ]
+        for pet in BuiltinPets.all {
+            lines.append("- " + L("\(pet.displayName) (built-in, read-only; pet_get shows its files to start from)",
+                                  "\(pet.displayName)（内置，只读；用 pet_get 可以读它的文件当模板）")
+                + (PetChoice(current) == .builtin(pet) ? currentMark : ""))
+        }
+        lines.append("- " + L("\(PetPackName.builtinName) (built-in, drawn in code, not editable)", "\(PetPackName.builtinName)（内置，代码画的，不能编辑）")
+            + (PetChoice(current) == .glowblob ? currentMark : ""))
         for name in store.packNames() {
             var line = "- \(name)"
             if let manifest = try? store.manifest(name) {
@@ -255,17 +259,30 @@ final class MCPServer {
 
     private func get(_ arguments: [String: Any]) throws -> [[String: Any]] {
         let name = try packName(arguments)
-        if isBuiltin(name) {
+        switch PetChoice(name) {
+        case .glowblob:
+            let cat = BuiltinPets.orangeCat.displayName
             throw ToolError(message: L(
-                "\(PetPackName.builtinName) is drawn in code and has no files. Read \"\(SampleCat.name)\" as a reference instead.",
-                "「\(PetPackName.builtinName)」是代码画的，没有文件。可以读「\(SampleCat.name)」当参考。"
+                "\(PetPackName.builtinName) is drawn in code and has no files. Read \"\(cat)\" as a reference instead.",
+                "「\(PetPackName.builtinName)」是代码画的，没有文件。可以读「\(cat)」当参考。"
             ))
+        case let .builtin(pet):
+            let note = L(
+                "\(pet.displayName) is built in and read-only. To change it, save a copy under another name with pet_save.\n\n",
+                "「\(pet.displayName)」是内置的，只读。要改的话用 pet_save 另存一个名字。\n\n"
+            )
+            return describe(store: builtinStore, folder: pet.id, note: note, arguments)
+        case let .pack(folder):
+            guard store.exists(folder) else { throw notFound(name) }
+            return describe(store: store, folder: folder, note: "", arguments)
         }
-        guard store.exists(name) else { throw notFound(name) }
+    }
+
+    private func describe(store: PetPackStore, folder name: String, note: String, _ arguments: [String: Any]) -> [[String: Any]] {
         let folder = store.url(for: name)
         let json = String(decoding: FileManager.default.contents(atPath: folder.appendingPathComponent("pet.json").path) ?? Data(), as: UTF8.self)
         let files = store.fileNames(name)
-        var out = L("Folder: ", "文件夹：") + folder.path + "\n\npet.json" + L(":", "：") + "\n```json\n\(json)\n```\n\n" + L("Files:", "文件：") + "\n"
+        var out = note + L("Folder: ", "文件夹：") + folder.path + "\n\npet.json" + L(":", "：") + "\n```json\n\(json)\n```\n\n" + L("Files:", "文件：") + "\n"
         for file in files {
             let size = (try? FileManager.default.attributesOfItem(atPath: folder.appendingPathComponent(file).path)[.size] as? NSNumber)?.intValue ?? 0
             out += L("- \(file) (\(size) bytes)\n", "- \(file)（\(size) 字节）\n")
@@ -350,22 +367,34 @@ final class MCPServer {
 
     private func use(_ arguments: [String: Any]) throws -> [[String: Any]] {
         let name = try packName(arguments)
-        if isBuiltin(name) { return [text(switchTo(""))] }
-        guard store.exists(name) else { throw notFound(name) }
-        _ = try PetImages.loadSkin(name, store: store)
-        return [text(switchTo(name))]
+        switch PetChoice(name) {
+        case .glowblob:
+            return [text(switchTo(""))]
+        case let .builtin(pet):
+            _ = try PetImages.loadSkin(pet.id, store: builtinStore)
+            return [text(switchTo(pet.id))]
+        case let .pack(folder):
+            guard store.exists(folder) else { throw notFound(name) }
+            _ = try PetImages.loadSkin(folder, store: store)
+            return [text(switchTo(folder))]
+        }
     }
 
     // MARK: pet_preview
 
     private func preview(_ arguments: [String: Any]) throws -> [[String: Any]] {
         let name = arguments["name"] as? String ?? Self.currentPack
-        if isBuiltin(name) {
+        let skin: PetSkin
+        switch PetChoice(name) {
+        case .glowblob:
             throw ToolError(message: L("\(PetPackName.builtinName) is drawn in code; there's nothing to preview.",
                                        "「\(PetPackName.builtinName)」是代码画的，没有预览。"))
+        case let .builtin(pet):
+            skin = try PetImages.loadSkin(pet.id, store: builtinStore)
+        case let .pack(folder):
+            guard store.exists(folder) else { throw notFound(name) }
+            skin = try PetImages.loadSkin(folder, store: store)
         }
-        guard store.exists(name) else { throw notFound(name) }
-        let skin = try PetImages.loadSkin(name, store: store)
         guard let png = PetPreview.png(skin) else { throw ToolError(message: L("Rendering the preview failed", "预览渲染失败")) }
         return [text(L("All six moods of \"\(name)\" (each cell half light, half dark):", "「\(name)」的六种表情（每格左浅右深两种背景）：")), image(png)]
     }
@@ -373,7 +402,7 @@ final class MCPServer {
     // MARK: Switching
 
     private static var currentPack: String {
-        CFPreferencesCopyAppValue("petPack" as CFString, PetLibrary.appID as CFString) as? String ?? ""
+        CFPreferencesCopyAppValue("petPack" as CFString, PetLibrary.appID as CFString) as? String ?? BuiltinPets.orangeCat.id
     }
 
     private static var appIsRunning: Bool {
@@ -387,7 +416,12 @@ final class MCPServer {
         DistributedNotificationCenter.default().postNotificationName(
             PetLibrary.petChanged, object: name, userInfo: nil, deliverImmediately: true
         )
-        let shown = name.isEmpty ? PetPackName.builtinName : name
+        let shown: String
+        switch PetChoice(name) {
+        case .glowblob: shown = PetPackName.builtinName
+        case let .builtin(pet): shown = pet.displayName
+        case let .pack(folder): shown = folder
+        }
         return Self.appIsRunning
             ? L("Switched to \"\(shown)\".", "已切换到「\(shown)」。")
             : L("Picked \"\(shown)\"; Rex Lights isn't running, so it applies on next launch.", "已选「\(shown)」，Rex Lights 没在运行，下次启动生效。")

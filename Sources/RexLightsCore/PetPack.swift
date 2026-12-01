@@ -226,7 +226,8 @@ public enum PetPackName {
     public static var builtinName: String { L("Glowblob", "灯团") }
     /// Every name the built-in blob answers to, in any language.
     public static let builtinAliases: Set<String> = ["Glowblob", "灯团", "builtin"]
-    public static let reserved: Set<String> = builtinAliases.union(["_Archive"])
+    /// Glowblob's names, the built-in packs' names, and the archive folder.
+    public static var reserved: Set<String> { builtinAliases.union(BuiltinPets.reservedNames).union(["_Archive"]) }
 
     public static func isBuiltin(_ name: String) -> Bool {
         name.isEmpty || builtinAliases.contains(name) || name.lowercased() == "builtin"
@@ -276,9 +277,16 @@ public enum PetPackError: LocalizedError, Equatable {
 /// `pet.json` and its images. Overwritten packs move to `root/_Archive`.
 public struct PetPackStore: Sendable {
     public let root: URL
+    /// Off for the built-in store, whose folders have reserved names.
+    public let checksNames: Bool
 
-    public init(root: URL = PetPackStore.defaultRoot) {
+    public init(root: URL = PetPackStore.defaultRoot, checksNames: Bool = true) {
         self.root = root
+        self.checksNames = checksNames
+    }
+
+    private func nameProblem(_ name: String) -> String? {
+        checksNames ? PetPackName.problem(name) : nil
     }
 
     /// `~/Library/Application Support/Rex Lights/pets`, or `$REXLIGHTS_PETS_DIR` (for testing).
@@ -324,12 +332,12 @@ public struct PetPackStore: Sendable {
     }
 
     public func exists(_ name: String) -> Bool {
-        PetPackName.problem(name) == nil
+        nameProblem(name) == nil
             && FileManager.default.fileExists(atPath: url(for: name).appendingPathComponent("pet.json").path)
     }
 
     public func manifest(_ name: String) throws -> PetManifest {
-        if let why = PetPackName.problem(name) { throw PetPackError.invalidName(why) }
+        if let why = nameProblem(name) { throw PetPackError.invalidName(why) }
         let file = url(for: name).appendingPathComponent("pet.json")
         guard let data = FileManager.default.contents(atPath: file.path) else { throw PetPackError.notFound(name) }
         return try PetManifest.decode(data)
@@ -433,7 +441,7 @@ public struct PetPackStore: Sendable {
         )
     }
 
-    private static func stamp(_ date: Date) -> String {
+    static func stamp(_ date: Date) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyyMMdd-HHmmss-SSS"

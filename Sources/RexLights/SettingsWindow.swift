@@ -347,9 +347,13 @@ struct SettingsView: View {
     @ViewBuilder private var pet: some View {
         Section {
             Picker(L("Pet", "宠物"), selection: $settings.petPack) {
+                ForEach(BuiltinPets.all, id: \.id) { pet in
+                    Text(L("\(pet.displayName) (built-in)", "\(pet.displayName)（内置）")).tag(pet.id)
+                }
                 Text(L("\(PetPackName.builtinName) (built-in)", "\(PetPackName.builtinName)（内置）")).tag("")
+                if !library.packs.isEmpty { Divider() }
                 ForEach(library.packs, id: \.self) { Text($0).tag($0) }
-                if !settings.petPack.isEmpty, !library.packs.contains(settings.petPack) {
+                if case .pack = PetChoice(settings.petPack), !library.packs.contains(settings.petPack) {
                     Text(L("\(settings.petPack) (missing)", "\(settings.petPack)（找不到）")).tag(settings.petPack)
                 }
             }

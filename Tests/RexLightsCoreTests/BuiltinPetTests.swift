@@ -1,0 +1,80 @@
+import Foundation
+import Testing
+@testable import RexLightsCore
+
+@Suite("Built-in pets")
+struct BuiltinPetTests {
+    private func tempDir() -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("rexlights-builtin-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    @Test func namesResolveToTheirPet() {
+        #expect(PetChoice("") == .glowblob)
+        #expect(PetChoice("灯团") == .glowblob)
+        #expect(PetChoice("orange-cat") == .builtin(BuiltinPets.orangeCat))
+        #expect(PetChoice("橘猫") == .builtin(BuiltinPets.orangeCat))
+        #expect(PetChoice("Orange Cat") == .builtin(BuiltinPets.orangeCat))
+        #expect(PetChoice("Mochi") == .pack("Mochi"))
+    }
+
+    @Test func builtInNamesAreReservedForPacks() {
+        #expect(PetPackName.problem("橘猫") != nil)
+        #expect(PetPackName.problem("Orange Cat") != nil)
+        #expect(PetPackName.problem("orange-cat") != nil)
+        #expect(PetPackName.problem("橘猫（我的）") == nil)
+    }
+
+    @Test func installWritesLoadablePacksAndIsStable() throws {
+        let root = tempDir()
+        let store = try BuiltinPets.install(at: root)
+        for pet in BuiltinPets.all {
+            #expect(try store.manifest(pet.id) == pet.manifest)
+            #expect(Set(store.fileNames(pet.id)) == Set(pet.files.keys))
+        }
+        // A stray file goes, an edited one is put back, untouched ones stay as they are.
+        let folder = store.url(for: BuiltinPets.orangeCat.id)
+        try Data("x".utf8).write(to: folder.appendingPathComponent("stray.svg"))
+        try Data("edited".utf8).write(to: folder.appendingPathComponent("failed.svg"))
+        _ = try BuiltinPets.install(at: root)
+        #expect(!FileManager.default.fileExists(atPath: folder.appendingPathComponent("stray.svg").path))
+        #expect(FileManager.default.contents(atPath: folder.appendingPathComponent("failed.svg").path)
+            == Data(BuiltinPets.orangeCat.files["failed.svg"]!.utf8))
+    }
+
+    @Test func untouchedCopyInPetsFolderIsArchived() throws {
+        let store = PetPackStore(root: tempDir())
+        let cat = BuiltinPets.orangeCat
+        let folder = store.url(for: "橘猫")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        // Installed in another language: only the description differs.
+        var manifest = cat.manifest
+        manifest.description = "something else"
+        try manifest.encoded().write(to: folder.appendingPathComponent("pet.json"))
+        for (file, svg) in cat.files { try Data(svg.utf8).write(to: folder.appendingPathComponent(file)) }
+
+        let moved = BuiltinPets.retireCopies(in: store)
+        #expect(moved == ["橘猫": cat.id])
+        #expect(!FileManager.default.fileExists(atPath: folder.path))
+        let archived = (try? FileManager.default.contentsOfDirectory(atPath: store.archiveRoot.path)) ?? []
+        #expect(archived.contains { $0.hasPrefix("橘猫-") })
+    }
+
+    @Test func editedCopyInPetsFolderIsRenamedAndKept() throws {
+        let store = PetPackStore(root: tempDir())
+        let cat = BuiltinPets.orangeCat
+        let folder = store.url(for: "Orange Cat")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try cat.manifest.encoded().write(to: folder.appendingPathComponent("pet.json"))
+        for (file, svg) in cat.files { try Data(svg.utf8).write(to: folder.appendingPathComponent(file)) }
+        try Data("<svg xmlns=\"http://www.w3.org/2000/svg\"/>".utf8).write(to: folder.appendingPathComponent("happy-1.svg"))
+
+        let moved = BuiltinPets.retireCopies(in: store)
+        let newName = try #require(moved["Orange Cat"])
+        #expect(newName != cat.id)
+        #expect(store.exists(newName))
+        #expect(!FileManager.default.fileExists(atPath: folder.path))
+        #expect(BuiltinPets.retireCopies(in: store).isEmpty)   // nothing left to do
+    }
+}

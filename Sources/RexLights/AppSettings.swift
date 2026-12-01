@@ -112,7 +112,7 @@ final class AppSettings {
         barVisible = defaults.object(forKey: "barVisible") as? Bool ?? true
         petVisible = defaults.object(forKey: "petVisible") as? Bool ?? true
         captionVisible = defaults.object(forKey: "captionVisible") as? Bool ?? true
-        petPack = defaults.string(forKey: "petPack") ?? ""
+        petPack = defaults.string(forKey: "petPack") ?? BuiltinPets.orangeCat.id
         petScale = defaults.object(forKey: "petScale") as? Double ?? 1
         ledMaxLength = defaults.object(forKey: "ledMaxLength") as? Double ?? 20
         ledMinLength = defaults.object(forKey: "ledMinLength") as? Double ?? 8

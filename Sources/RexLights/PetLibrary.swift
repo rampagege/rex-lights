@@ -47,6 +47,8 @@ final class PetLibrary {
     static let petChanged = Notification.Name("dev.rexlights.RexLights.petChanged")
 
     @ObservationIgnored let store = PetPackStore()
+    /// The packs that ship with the app, written beside the pets folder.
+    @ObservationIgnored let builtinStore = PetPackStore(root: BuiltinPets.defaultRoot, checksNames: false)
     private(set) var packs: [String] = []
     private(set) var skin: PetSkin?
     private(set) var error: String?
@@ -67,7 +69,14 @@ final class PetLibrary {
         } catch {
             self.error = error.localizedDescription
         }
-        installSampleIfNeeded()
+        do {
+            try BuiltinPets.install(at: builtinStore.root)
+        } catch {
+            self.error = error.localizedDescription
+        }
+        // The orange cat used to be copied into the pets folder; it's built in now.
+        let moved = BuiltinPets.retireCopies(in: store)
+        if let replacement = moved[settings.petPack] { settings.petPack = replacement }
         store.writeGuide()
         watcher = DirectoryWatcher(url: store.root) { [weak self] in self?.refresh() }
         observer = DistributedNotificationCenter.default().addObserver(
@@ -83,28 +92,47 @@ final class PetLibrary {
     func refresh() {
         packs = store.packNames()
         let name = settings.petPack
-        guard !name.isEmpty, PetPackName.problem(name) == nil else {
-            if loaded != nil || skin != nil || error != nil {
-                loaded = nil
-                skin = nil
-                error = nil
-                onSkinChange?()
-            }
+        let source: (store: PetPackStore, folder: String, title: String)
+        switch PetChoice(name) {
+        case .glowblob:
+            showGlowblob()
             return
+        case let .builtin(pet):
+            // Saved under another of its names (by the MCP server, say): keep the id.
+            guard name == pet.id else {
+                settings.petPack = pet.id
+                return
+            }
+            source = (builtinStore, pet.id, pet.displayName)
+        case let .pack(folder):
+            guard PetPackName.problem(folder) == nil else {
+                showGlowblob()
+                return
+            }
+            source = (store, folder, folder)
         }
-        let signature = store.signature(name)
-        if let loaded, loaded.name == name, loaded.signature == signature { return }
-        loaded = (name, signature)
+        let key = source.store.url(for: source.folder).path
+        let signature = source.store.signature(source.folder)
+        if let loaded, loaded.name == key, loaded.signature == signature { return }
+        loaded = (key, signature)
         do {
-            skin = try PetImages.loadSkin(name, store: store)
+            skin = try PetImages.loadSkin(source.folder, store: source.store)
             error = nil
         } catch {
             skin = nil
             self.error = L(
-                "Couldn't load \"\(name)\"; showing \(PetPackName.builtinName) instead. \(error.localizedDescription)",
-                "「\(name)」没能加载，先用\(PetPackName.builtinName)顶上：\(error.localizedDescription)"
+                "Couldn't load \"\(source.title)\"; showing \(PetPackName.builtinName) instead. \(error.localizedDescription)",
+                "「\(source.title)」没能加载，先用\(PetPackName.builtinName)顶上：\(error.localizedDescription)"
             )
         }
+        onSkinChange?()
+    }
+
+    private func showGlowblob() {
+        guard loaded != nil || skin != nil || error != nil else { return }
+        loaded = nil
+        skin = nil
+        error = nil
         onSkinChange?()
     }
 
@@ -118,25 +146,18 @@ final class PetLibrary {
         return "claude mcp add --scope user rex-lights -- \"\(path)\" mcp"
     }
 
-    /// Any process can post the notification, so only accept real pack names.
+    /// Any process can post the notification, so only accept real pet names.
     private func switchFromOutside(to name: String) {
-        guard name.isEmpty || store.exists(name) else { return }
-        settings.petPack = name
+        switch PetChoice(name) {
+        case .glowblob:
+            settings.petPack = ""
+        case let .builtin(pet):
+            settings.petPack = pet.id
+        case let .pack(folder):
+            guard store.exists(folder) else { return }
+            settings.petPack = folder
+        }
         settings.petVisible = true
         refresh()
-    }
-
-    private func installSampleIfNeeded() {
-        let key = "sampleCatInstalled"
-        guard !UserDefaults.standard.bool(forKey: key) else { return }
-        if !store.exists(SampleCat.name) {
-            // Try again next launch if this fails.
-            guard (try? store.save(
-                name: SampleCat.name,
-                manifest: SampleCat.manifest,
-                files: SampleCat.files.mapValues { Data($0.utf8) }
-            )) != nil else { return }
-        }
-        UserDefaults.standard.set(true, forKey: key)
     }
 }

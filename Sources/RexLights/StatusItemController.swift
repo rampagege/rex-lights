@@ -87,7 +87,9 @@ struct MenuBuilder {
         let item = NSMenuItem(title: L("Pet", "换宠物"), action: nil, keyEquivalent: "")
         let submenu = NSMenu()
         submenu.autoenablesItems = false
-        let choices = [("", L("\(PetPackName.builtinName) (built-in)", "\(PetPackName.builtinName)（内置）"))] + library.packs.map { ($0, $0) }
+        let builtins = BuiltinPets.all.map { ($0.id, L("\($0.displayName) (built-in)", "\($0.displayName)（内置）")) }
+        let choices = builtins + [("", L("\(PetPackName.builtinName) (built-in)", "\(PetPackName.builtinName)（内置）"))]
+            + library.packs.map { ($0, $0) }
         for (pack, title) in choices {
             submenu.addItem(ActionMenuItem(title, state: settings.petPack == pack) { [settings] in
                 settings.petPack = pack

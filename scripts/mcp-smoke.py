@@ -10,7 +10,10 @@ passes use=false, and pet_use is only exercised with an unknown name.
 import json, os, shutil, subprocess, sys, tempfile
 
 binary = sys.argv[1] if len(sys.argv) > 1 else ".build/debug/RexLights"
-pets = tempfile.mkdtemp(prefix="rexlights-smoke-")
+# The built-in pets are written beside the pets folder, so both live in here.
+scratch = tempfile.mkdtemp(prefix="rexlights-smoke-")
+pets = os.path.join(scratch, "pets")
+os.makedirs(pets)
 proc = subprocess.Popen([binary, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
                         env=dict(os.environ, REXLIGHTS_PETS_DIR=pets, REXLIGHTS_LANG="en"))
 next_id = 0
@@ -81,6 +84,17 @@ check("pet_use unknown name", err and "No pet named" in text, text)
 err, text, _ = call("pet_get", name="灯团")
 check("builtin answers to its Chinese name too", err and "drawn in code" in text, text)
 
+# The orange cat is built in: listed, readable as a template, not overwritable.
+err, text, _ = call("pet_list")
+check("pet_list shows the built-in cat", not err and "Orange Cat (built-in" in text, text)
+err, text, _ = call("pet_get", name="橘猫", include_files=True)
+check("pet_get reads the built-in cat", not err and "read-only" in text and "sleeping-1.svg" in text and "<svg" in text, text[:300])
+err, text, _ = call("pet_save", name="Orange Cat", manifest={"moods": {"sleeping": "a.svg"}}, files={"a.svg": svg}, use=False)
+check("built-in names are reserved", err and "reserved" in text, text)
+err, text, images = call("pet_preview", name="orange-cat")
+check("pet_preview renders the built-in cat", not err and len(images) == 1, text)
+check("built-in files stay out of the pets folder", "Orange Cat" not in os.listdir(pets) and os.path.isdir(os.path.join(scratch, "built-in pets", "orange-cat")), os.listdir(scratch))
+
 proc.stdin.close()
 proc.wait(timeout=10)
 check("exits on EOF", proc.returncode == 0, proc.returncode)
@@ -91,8 +105,8 @@ zh = subprocess.run([binary, "mcp"], text=True, capture_output=True, timeout=10,
                     input=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}) + "\n")
 check("speaks Chinese with REXLIGHTS_LANG=zh", "列出宠物" in zh.stdout, zh.stdout[:200])
 if failures:
-    print(f"\nFAILED: {', '.join(failures)}  (pets kept at {pets})")
+    print(f"\nFAILED: {', '.join(failures)}  (files kept at {scratch})")
 else:
-    shutil.rmtree(pets)
+    shutil.rmtree(scratch)
     print("\nall good")
 sys.exit(1 if failures else 0)
