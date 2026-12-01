@@ -150,3 +150,7 @@ scripts/build-app.sh     打包 .app（ad-hoc 签名，LSUIElement 无 Dock 图�
 - `.build/debug/RexLights --render-preview DIR` 把详情列表、灯条、各宠物的各表情、设置页、悬停画面卡片（preview.png）和总览（overview.png）渲染成 PNG
 - `RexLights screen-dump SESSION BLOCK`：打印预览读到的画面和识别出的确认框
 - `RexLights answer SESSION BLOCK choose N | reply TEXT`：走和按钮一样的检查去回答，测试用
+
+## 许可证
+
+[MIT](LICENSE)
