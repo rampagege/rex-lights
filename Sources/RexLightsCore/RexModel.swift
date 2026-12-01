@@ -126,7 +126,8 @@ public struct RexModel: Sendable, Equatable {
                     kind: record.kind,
                     progress: record.progress,
                     updatedAt: record.updatedAt,
-                    host: host
+                    host: host,
+                    directory: block.directory
                 ))
             }
         }

@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import Observation
 import RexLightsCore
 import SwiftUI
@@ -56,9 +57,21 @@ final class AgentPopover: NSObject, NSPopoverDelegate {
     /// Held open from elsewhere (the size slider in Settings), wherever the
     /// pointer is.
     private var pinned = false
+    private let monitor: AgentMonitor
+    private let feed: ScreenFeed?
+    /// 1–9 while the pointer is on a preview showing a prompt: pressing one
+    /// picks that option. Hot keys, so the app you're in keeps the keyboard;
+    /// they're let go the moment the pointer leaves.
+    private let digitKeys = (1...9).map { GlobalHotKey(id: UInt32(100 + $0)) }
+    private var digitsFor: (agentID: String, count: Int)?
 
     init(monitor: AgentMonitor, feed: ScreenFeed? = nil, onSelect: @escaping (Agent) -> Void) {
+        self.monitor = monitor
+        self.feed = feed
         super.init()
+        for (i, key) in digitKeys.enumerated() {
+            key.action = { [weak self] in self?.answer(i) }
+        }
         let host = NSHostingController(rootView: BarPopoverView(
             monitor: monitor, feed: feed, content: content,
             onSelect: { [weak self] agent in
@@ -178,6 +191,7 @@ final class AgentPopover: NSObject, NSPopoverDelegate {
         let point = NSEvent.mouseLocation
         let inAnchor = anchorView?.window?.frame.contains(point) ?? false
         let inPopover = popover.contentViewController?.view.window?.frame.insetBy(dx: -6, dy: -6).contains(point) ?? false
+        updateDigits(inPopover: inPopover)
         if inAnchor || inPopover || isTyping || pinned {
             outsideSince = nil
         } else if let since = outsideSince {
@@ -187,7 +201,46 @@ final class AgentPopover: NSObject, NSPopoverDelegate {
         }
     }
 
+    // MARK: Number keys
+
+    /// The prompt on the previewed agent's screen, if answering is on.
+    private var previewPrompt: (agent: Agent, prompt: ChoicePrompt)? {
+        guard let feed, monitor.settings.allowAnswers, let id = content.previewAgentID,
+              let agent = monitor.agents.first(where: { $0.id == id }), agent.state == .blocked,
+              let screen = feed.screens[agent.blockID], screen.agentInFront,
+              let prompt = ChoicePrompt.detect(in: screen.texts)
+        else { return nil }
+        return (agent, prompt)
+    }
+
+    private func updateDigits(inPopover: Bool) {
+        let wanted = inPopover && !isTyping ? previewPrompt.map { ($0.agent.id, min($0.prompt.options.count, 9)) } : nil
+        guard wanted?.0 != digitsFor?.agentID || wanted?.1 != digitsFor?.count else { return }
+        digitKeys.forEach { $0.unregister() }
+        digitsFor = nil
+        guard let (id, count) = wanted else { return }
+        for key in digitKeys.prefix(count) {
+            key.register(keyCode: UInt32([kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5,
+                                          kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9][digitKeys.firstIndex { $0 === key }!]),
+                         modifiers: 0)
+        }
+        digitsFor = (id, count)
+    }
+
+    /// Same checks as the buttons: the prompt must still be the one on screen.
+    private func answer(_ index: Int) {
+        guard let feed, let (agent, prompt) = previewPrompt, prompt.options.indices.contains(index) else {
+            NSSound.beep()
+            return
+        }
+        Task {
+            if await feed.choose(index, of: prompt, agent: agent) != .sent { NSSound.beep() }
+        }
+    }
+
     func popoverDidClose(_ notification: Notification) {
+        digitKeys.forEach { $0.unregister() }
+        digitsFor = nil
         closeTimer?.invalidate()
         closeTimer = nil
         // Stop reading the screen; the next hover decides what to show.

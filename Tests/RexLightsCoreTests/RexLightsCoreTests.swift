@@ -104,7 +104,7 @@ struct SnapshotTests {
       {"session_id":"s1","label":"work","windows":[{"window_id":"w1","label":"Window 1","index":1},{"window_id":"w2","index":2}],
        "blocks":[
          {"block_id":"b2","window_id":"w2","title":"✳ Second","records":[{"state":"done","app":"claude-code","updated_at":"2026-11-30T22:21:27.077771+08:00"}]},
-         {"block_id":"b1","window_id":"w1","title":"First","records":[{"state":"idle","app":"claude-code"}]},
+         {"block_id":"b1","window_id":"w1","title":"First","records":[{"state":"idle","app":"claude-code"}],"pwd":"file://Mac.lan/Users/me/code/store%20front"},
          {"block_id":"b3","window_id":"w1","title":"shell","records":{}}
        ]},
       {"session_id":"s2","label":"other","windows":{},"blocks":{}}
@@ -125,6 +125,30 @@ struct SnapshotTests {
         #expect(agents[1].title == "Second")
         #expect(agents[1].windowIndex == 2)
         #expect(agents[1].sessionLabel == "work")
+        #expect(agents[0].directory == "/Users/me/code/store front")
+        #expect(agents[0].project == "store front")
+        #expect(agents[1].project == nil)                 // no pwd
+    }
+
+    @Test func projectIsTheFolderNameButNotAHomeFolder() {
+        func project(_ pwd: String?) -> String? {
+            Agent(sessionID: "s", sessionLabel: "s", windowID: nil, windowIndex: nil, blockID: "b", recordID: "",
+                  state: .idle, app: nil, title: "t", msg: nil, kind: nil, progress: nil, updatedAt: nil,
+                  directory: RexParser.directory(fromPWD: pwd)).project
+        }
+        #expect(project("file://host/Users/me/sourcetree/rex-lights") == "rex-lights")
+        #expect(project("/home/me/app") == "app")
+        #expect(project("file://host/Users/me") == nil)
+        #expect(project("/home/me/") == nil)
+        #expect(project("/") == nil)
+        #expect(project("/root") == nil)
+        #expect(project("not a path") == nil)
+        let named = Agent(sessionID: "s", sessionLabel: "Rex-lights", windowID: nil, windowIndex: nil, blockID: "b", recordID: "",
+                          state: .idle, app: nil, title: "t", msg: nil, kind: nil, progress: nil, updatedAt: nil,
+                          directory: "/Users/me/code/rex-lights")
+        #expect(named.project == "rex-lights")
+        #expect(named.projectBesidesSession == nil)
+        #expect(project(nil) == nil)
     }
 
     @Test func snapshotKeepsNewerEventRecord() throws {

@@ -133,7 +133,8 @@ public enum RexParser {
                     sessionID: sessionID,
                     windowID: b["window_id"] as? String,
                     terminalTitle: nonEmpty(b["title"] as? String),
-                    records: records
+                    records: records,
+                    directory: directory(fromPWD: b["pwd"] as? String)
                 ))
             }
         }
@@ -210,6 +211,15 @@ public enum RexParser {
     /// Lua encodes an empty table as `{}`, so an empty list may arrive as an object.
     private static func objects(_ value: Any?) -> [[String: Any]] {
         (value as? [Any])?.compactMap { $0 as? [String: Any] } ?? []
+    }
+
+    /// A path from a terminal's `pwd` ("file://host/Users/me/code/app", or a
+    /// plain path).
+    public static func directory(fromPWD pwd: String?) -> String? {
+        guard let pwd, !pwd.isEmpty else { return nil }
+        if pwd.hasPrefix("/") { return pwd }
+        guard let url = URL(string: pwd), url.scheme == "file", !url.path.isEmpty else { return nil }
+        return url.path
     }
 
     private static func nonEmpty(_ s: String?) -> String? {

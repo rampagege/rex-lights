@@ -94,6 +94,9 @@ final class AppSettings {
     var overviewShortcut: OverviewShortcut { didSet { save(overviewShortcut.rawValue, "overviewShortcut") } }
     /// Set when the shortcut couldn't be registered (another app has it).
     var shortcutProblem: String?
+    /// Jumps to the agent that needs you.
+    var jumpShortcut: JumpShortcut { didSet { save(jumpShortcut.rawValue, "jumpShortcut") } }
+    var jumpShortcutProblem: String?
     /// Size of the hover preview, 1 = 900×520 pt of screen.
     var previewScale: Double { didSet { save(previewScale, "previewScale") } }
     /// Look for a newer release on GitHub now and then.
@@ -136,6 +139,7 @@ final class AppSettings {
         hoverPreview = defaults.object(forKey: "hoverPreview") as? Bool ?? true
         overviewButton = defaults.object(forKey: "overviewButton") as? Bool ?? true
         overviewShortcut = OverviewShortcut(rawValue: defaults.string(forKey: "overviewShortcut") ?? "") ?? .optionGrave
+        jumpShortcut = JumpShortcut(rawValue: defaults.string(forKey: "jumpShortcut") ?? "") ?? .optionShiftGrave
         allowAnswers = defaults.object(forKey: "allowAnswers") as? Bool ?? true
         previewScale = defaults.object(forKey: "previewScale") as? Double ?? 1
         checkForUpdates = defaults.object(forKey: "checkForUpdates") as? Bool ?? true

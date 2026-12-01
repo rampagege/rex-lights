@@ -74,19 +74,23 @@ public struct BlockInfo: Sendable, Equatable {
     public var windowID: String?
     public var terminalTitle: String?
     public var records: [String: StatusRecord]
+    /// The terminal's working directory, as its shell reported it.
+    public var directory: String?
 
     public init(
         id: String,
         sessionID: String,
         windowID: String? = nil,
         terminalTitle: String? = nil,
-        records: [String: StatusRecord] = [:]
+        records: [String: StatusRecord] = [:],
+        directory: String? = nil
     ) {
         self.id = id
         self.sessionID = sessionID
         self.windowID = windowID
         self.terminalTitle = terminalTitle
         self.records = records
+        self.directory = directory
     }
 }
 
@@ -141,8 +145,27 @@ public struct Agent: Identifiable, Sendable, Equatable {
     public var progress: Int?
     public var updatedAt: Date?
 
+    /// The terminal's working directory, when its shell reports it.
+    public var directory: String?
+
     /// The session's name, with the host when it isn't this Mac.
     public var sessionName: String { host.map { "\(sessionLabel) · \($0)" } ?? sessionLabel }
+
+    /// The folder it works in, by name ("rex-lights"); nil when unknown or
+    /// a home folder, which says nothing about the project.
+    public var project: String? {
+        guard let directory, directory.hasPrefix("/") else { return nil }
+        let parts = directory.split(separator: "/")
+        if parts.isEmpty || parts == ["root"] { return nil }
+        if parts.count <= 2, ["Users", "home"].contains(parts[0]) { return nil }
+        return parts.last.map(String.init)
+    }
+
+    /// The project, unless the session is already named after it.
+    public var projectBesidesSession: String? {
+        guard let project, project.caseInsensitiveCompare(sessionLabel) != .orderedSame else { return nil }
+        return project
+    }
 
     public init(
         sessionID: String,
@@ -158,9 +181,11 @@ public struct Agent: Identifiable, Sendable, Equatable {
         kind: BlockedKind?,
         progress: Int?,
         updatedAt: Date?,
-        host: String? = nil
+        host: String? = nil,
+        directory: String? = nil
     ) {
         self.host = host
+        self.directory = directory
         self.sessionID = sessionID
         self.sessionLabel = sessionLabel
         self.windowID = windowID

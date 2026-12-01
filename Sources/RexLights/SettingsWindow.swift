@@ -324,6 +324,11 @@ struct SettingsView: View {
             .disabled(!settings.hoverPreview)
         } header: {
             Text(L("Hovering a light", "悬停灯珠"))
+        } footer: {
+            footer(L(
+                "With the pointer on a preview that shows a prompt, 1–9 pick that option (while it's there, those keys don't type elsewhere).",
+                "鼠标停在显示确认框的预览上时，按 1–9 选对应的选项（这期间这几个数字键不会打到别的地方）。"
+            ))
         }
 
         Section {
@@ -338,8 +343,24 @@ struct SettingsView: View {
             Text(L("Every agent's screen", "所有 agent 的画面"))
         } footer: {
             footer(L(
-                "On US keyboards ⌥` is also the accent key (à, è); pick another shortcut if you type those.",
-                "美式键盘上 ⌥` 也是输入 à、è 的重音键，常打这些字母的话换一个快捷键。"
+                "In the overview, the arrow keys pick a screen, Return jumps to it and 1–9 pick that option of its prompt. On US keyboards ⌥` is also the accent key (à, è); pick another shortcut if you type those.",
+                "总览里方向键选画面、回车跳过去，1–9 选它确认框里对应的选项。美式键盘上 ⌥` 也是输入 à、è 的重音键，常打这些字母的话换一个快捷键。"
+            ))
+        }
+
+        Section {
+            Picker(L("Shortcut", "快捷键"), selection: $settings.jumpShortcut) {
+                ForEach(JumpShortcut.allCases) { Text($0.label).tag($0) }
+            }
+            if let problem = settings.jumpShortcutProblem {
+                Text(problem).font(.caption).foregroundStyle(.red)
+            }
+        } header: {
+            Text(L("Go to the agent that needs you", "跳到需要你的 agent"))
+        } footer: {
+            footer(L(
+                "Jumps to an agent waiting on you, or else one that failed or just finished. Press it again for the next one.",
+                "跳到等你的 agent；没有的话，跳到出错或刚完成的。再按一次跳到下一个。"
             ))
         }
 

@@ -146,3 +146,28 @@ public struct BarMetrics: Equatable, Sendable {
         toggleGap = 6 * s
     }
 }
+
+/// Moving a selection around the overview's columns of cards with the arrow keys.
+public enum OverviewNavigation {
+    public enum Direction: Sendable { case up, down, left, right }
+
+    /// Up and down stay in the column; left and right go to the card at the
+    /// same height in the next column (or its last one). With nothing
+    /// selected, or the selection gone, the first card.
+    public static func move(_ direction: Direction, from selected: String?, in columns: [[String]]) -> String? {
+        let columns = columns.filter { !$0.isEmpty }
+        guard !columns.isEmpty else { return nil }
+        guard let selected,
+              let c = columns.firstIndex(where: { $0.contains(selected) }),
+              let r = columns[c].firstIndex(of: selected)
+        else { return columns[0][0] }
+        switch direction {
+        case .up: return columns[c][max(r - 1, 0)]
+        case .down: return columns[c][min(r + 1, columns[c].count - 1)]
+        case .left, .right:
+            let to = direction == .left ? c - 1 : c + 1
+            guard columns.indices.contains(to) else { return selected }
+            return columns[to][min(r, columns[to].count - 1)]
+        }
+    }
+}

@@ -17,6 +17,9 @@ final class OverviewController {
     private var panel: OverviewPanel?
     private let hotKey = GlobalHotKey(id: 1)
     private var registered: OverviewShortcut?
+    private let selection = OverviewSelection()
+    private var order: [String] = []
+    private var keyMonitor: Any?
 
     init(monitor: AgentMonitor, settings: AppSettings, feed: ScreenFeed) {
         self.monitor = monitor
@@ -61,15 +64,25 @@ final class OverviewController {
         panel.onCancel = { [weak self] in self?.close() }
         // Switching to another app (⌘Tab, a click elsewhere) puts it away.
         panel.onResignKey = { [weak self] in self?.close() }
+        order = OverviewView.urgencyOrder(monitor)
+        // The most urgent card is picked to start with.
+        selection.agentID = OverviewView.ordered(monitor, order: order).first?.agents.first?.id
         let view = OverviewView(
             monitor: monitor, feed: feed, size: frame.size,
-            order: OverviewView.urgencyOrder(monitor),
+            order: order,
             onJump: { [weak self] agent in
                 self?.close()
                 self?.monitor.jump(to: agent)
             },
-            onClose: { [weak self] in self?.close() }
+            onClose: { [weak self] in self?.close() },
+            selection: selection
         )
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, let panel = self.panel, panel.isKeyWindow,
+                  !(panel.firstResponder is NSText)       // typing a reply keeps its keys
+            else { return event }
+            return self.handleKey(event) ? nil : event
+        }
         let host = NSHostingView(rootView: view)
         host.frame = NSRect(origin: .zero, size: frame.size)
         panel.contentView = host
@@ -85,6 +98,8 @@ final class OverviewController {
     func close() {
         guard let panel else { return }
         self.panel = nil
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        keyMonitor = nil
         NSAnimationContext.runAnimationGroup({ context in
             context.duration = 0.12
             panel.animator().alphaValue = 0
@@ -96,6 +111,63 @@ final class OverviewController {
             }
         })
     }
+}
+
+// MARK: - Keyboard
+
+extension OverviewController {
+    private var selectedAgent: Agent? {
+        selection.agentID.flatMap { id in monitor.agents.first { $0.id == id } }
+    }
+
+    /// Arrows pick a card, Return jumps to it, 1–9 pick that option of its
+    /// prompt (checked like the buttons: the prompt must still be the same).
+    fileprivate func handleKey(_ event: NSEvent) -> Bool {
+        guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return false }
+        let direction: OverviewNavigation.Direction? = switch Int(event.keyCode) {
+        case kVK_UpArrow: .up
+        case kVK_DownArrow: .down
+        case kVK_LeftArrow: .left
+        case kVK_RightArrow: .right
+        default: nil
+        }
+        if let direction {
+            let columns = OverviewView.ordered(monitor, order: order).map { $0.agents.map(\.id) }
+            selection.agentID = OverviewNavigation.move(direction, from: selection.agentID, in: columns)
+            return true
+        }
+        if event.keyCode == UInt16(kVK_Return) || event.keyCode == UInt16(kVK_ANSI_KeypadEnter) {
+            guard let agent = selectedAgent else { return true }
+            close()
+            monitor.jump(to: agent)
+            return true
+        }
+        if let digit = event.charactersIgnoringModifiers.flatMap(Int.init), (1...9).contains(digit) {
+            answer(digit - 1)
+            return true
+        }
+        return false
+    }
+
+    private func answer(_ index: Int) {
+        guard settings.allowAnswers, let agent = selectedAgent, agent.state == .blocked,
+              let screen = feed.screens[agent.blockID], let prompt = ChoicePrompt.detect(in: screen.texts),
+              prompt.options.indices.contains(index)
+        else {
+            NSSound.beep()
+            return
+        }
+        Task {
+            if await feed.choose(index, of: prompt, agent: agent) != .sent { NSSound.beep() }
+        }
+    }
+}
+
+/// The card the arrow keys picked in the overview.
+@MainActor
+@Observable
+final class OverviewSelection {
+    var agentID: String?
 }
 
 /// A borderless full-screen panel that takes the keyboard without making
@@ -144,6 +216,7 @@ struct OverviewView: View {
     let order: [String]
     let onJump: (Agent) -> Void
     let onClose: () -> Void
+    var selection = OverviewSelection()
 
     /// Bumped whenever cards may have moved, which disarms answer buttons
     /// for a moment.
@@ -180,8 +253,12 @@ struct OverviewView: View {
             .map(\.element.id)
     }
 
-    private var sessions: [Session] {
-        let all = Self.grouped(monitor)
+    private var sessions: [Session] { Self.ordered(monitor, order: order) }
+
+    /// The sessions in `order`, ones that came later at the end.
+    @MainActor
+    static func ordered(_ monitor: AgentMonitor, order: [String]) -> [Session] {
+        let all = grouped(monitor)
         let position = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
         return all.enumerated()
             .sorted { (position[$0.element.id] ?? order.count + $0.offset, $0.offset) < (position[$1.element.id] ?? order.count + $1.offset, $1.offset) }
@@ -237,6 +314,7 @@ struct OverviewView: View {
                         .foregroundStyle(.secondary)
                 } else {
                     GeometryReader { viewport in
+                        ScrollViewReader { scroller in
                         ScrollView(.vertical, showsIndicators: false) {
                             VStack(alignment: .leading, spacing: 36) {
                                 ForEach(rows.indices, id: \.self) { r in
@@ -252,6 +330,11 @@ struct OverviewView: View {
                             // the empty space between and below the cards closes too.
                             .frame(minWidth: viewport.size.width, minHeight: viewport.size.height, alignment: .topLeading)
                             .background { Color.clear.contentShape(Rectangle()).onTapGesture(perform: onClose) }
+                        }
+                        .onChange(of: selection.agentID) { _, id in
+                            guard let id else { return }
+                            withAnimation(.easeOut(duration: 0.15)) { scroller.scrollTo(id) }
+                        }
                         }
                     }
                 }
@@ -288,7 +371,7 @@ struct OverviewView: View {
                 Text(shortcut == .off
                      ? L("Esc closes", "Esc 关闭")
                      : L("\(shortcut.label) or Esc closes", "\(shortcut.label) 或 Esc 关闭"))
-                Text(L("Click a screen to jump to it", "点画面跳过去"))
+                Text(L("Arrows pick · Return jumps · 1–9 answer", "方向键选 · 回车跳过去 · 1–9 回答"))
             }
             .font(.system(size: 13))
             .foregroundStyle(.secondary)
@@ -326,8 +409,10 @@ struct OverviewView: View {
                     feed: feed,
                     allowAnswers: monitor.settings.allowAnswers,
                     layoutVersion: layoutVersion,
+                    selected: selection.agentID == agent.id,
                     onJump: { onJump(agent) }
                 )
+                .id(agent.id)
             }
         }
         .frame(width: width, alignment: .topLeading)
@@ -345,11 +430,13 @@ struct OverviewCard: View {
     let feed: ScreenFeed
     let allowAnswers: Bool
     let layoutVersion: Int
+    var selected = false
     let onJump: () -> Void
 
     @State private var hovering = false
 
     private var border: Color {
+        if selected { return .white }
         switch signal {
         case .needsYou, .failed: return Palette.color(signal)
         default: return Color.white.opacity(hovering ? 0.35 : 0.12)

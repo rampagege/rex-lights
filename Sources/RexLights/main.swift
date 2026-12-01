@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var overview: OverviewController?
     private var pet: PetController?
     private var statusItem: StatusItemController?
+    private var jump: JumpController?
     private lazy var updater = Updater(settings: settings)
     private lazy var settingsWindow = SettingsWindowController(settings: settings, library: library, updater: updater)
 
@@ -30,10 +31,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 },
                 openSettings: { [weak self] in self?.settingsWindow.show() },
                 openOverview: { [weak self] in self?.overview?.toggle() },
+                jumpToWaiting: { [weak self] in self?.jump?.jumpToNext() },
                 updater: updater
             ).make()
         }
         overview = OverviewController(monitor: monitor, settings: settings, feed: feed)
+        jump = JumpController(monitor: monitor, settings: settings)
         bar = LightBarController(
             monitor: monitor, settings: settings, feed: feed,
             openOverview: { [weak self] in self?.overview?.toggle() },
@@ -65,6 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             bar?.applyVisibility()
             pet?.applyVisibility()
             overview?.applyHotKey()
+            jump?.apply()
             monitor.recompute()
         }
         let arguments = CommandLine.arguments

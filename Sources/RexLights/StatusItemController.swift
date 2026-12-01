@@ -28,6 +28,7 @@ struct MenuBuilder {
     let resetPositions: () -> Void
     let openSettings: () -> Void
     let openOverview: () -> Void
+    let jumpToWaiting: () -> Void
     let updater: Updater
 
     func make() -> NSMenu {
@@ -61,6 +62,13 @@ struct MenuBuilder {
             overview.keyEquivalentModifierMask = key.modifiers
         }
         menu.addItem(overview)
+        let jump = ActionMenuItem(L("Go to the Agent That Needs You", "跳到需要你的 agent"), handler: jumpToWaiting)
+        if let key = settings.jumpShortcut.menuKey, settings.jumpShortcutProblem == nil {
+            jump.keyEquivalent = key.key
+            jump.keyEquivalentModifierMask = key.modifiers
+        }
+        jump.isEnabled = monitor.agents.contains { [.needsYou, .failed, .finished].contains(monitor.signal(for: $0)) }
+        menu.addItem(jump)
         menu.addItem(.separator())
         menu.addItem(ActionMenuItem(L("Show Light Bar", "显示灯条"), state: settings.barVisible) { [settings] in
             settings.barVisible.toggle()

@@ -27,7 +27,12 @@ enum AgentText {
     static func subtitle(_ agent: Agent, now: Date, session: Bool) -> String {
         var parts: [String] = []
         if session { parts.append(agent.sessionName) }
-        if let index = agent.windowIndex { parts.append("Tab \(index)") }
+        // The project says more than the tab, unless the session is named after it.
+        if let project = agent.projectBesidesSession {
+            parts.append(project)
+        } else if let index = agent.windowIndex {
+            parts.append("Tab \(index)")
+        }
         if let app = Palette.appName(agent.app) { parts.append(app) }
         if let updated = agent.updatedAt {
             let formatter = RelativeDateTimeFormatter()

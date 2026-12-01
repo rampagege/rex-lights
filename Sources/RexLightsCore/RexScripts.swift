@@ -120,11 +120,15 @@ public enum RexScripts {
         if b.creator_name == "com.superlogical.terminal" then
           local st = rex.call("block.method", { session_id = s.session_id, block_id = b.block_id, method = "program_status" })
           local ti = rex.call("block.method", { session_id = s.session_id, block_id = b.block_id, method = "title" })
+          local records = (st and st.records) or {}
+          -- Where an agent works names its project; only asked for terminals with agents.
+          local pw = next(records) and rex.call("block.method", { session_id = s.session_id, block_id = b.block_id, method = "pwd" }) or nil
           table.insert(sess.blocks, {
             block_id = b.block_id,
             window_id = b.window_id,
             title = ti and ti.title or nil,
-            records = (st and st.records) or {},
+            records = records,
+            pwd = pw and pw.pwd or nil,
           })
         end
       end
