@@ -28,10 +28,18 @@ struct MenuBuilder {
     let resetPositions: () -> Void
     let openSettings: () -> Void
     let openOverview: () -> Void
+    let updater: Updater
 
     func make() -> NSMenu {
         let menu = NSMenu()
         menu.autoenablesItems = false
+
+        if let release = updater.available {
+            menu.addItem(ActionMenuItem(L("Update to \(release.version) and Relaunch…", "更新到 \(release.version) 并重启…")) { [updater] in
+                Task { await updater.install(release) }
+            })
+            menu.addItem(.separator())
+        }
 
         let header = NSMenuItem(title: headerTitle, action: nil, keyEquivalent: "")
         header.isEnabled = false
@@ -78,6 +86,12 @@ struct MenuBuilder {
         menu.addItem(markAll)
         menu.addItem(ActionMenuItem(L("Reset Bar and Pet Positions", "灯条和宠物回到默认位置"), handler: resetPositions))
         menu.addItem(.separator())
+        menu.addItem(ActionMenuItem(L("Check for Updates…", "检查更新…")) { [updater, openSettings] in
+            // Settings → General shows what the check finds.
+            UserDefaults.standard.set(SettingsTab.general.rawValue, forKey: "settingsTab")
+            openSettings()
+            Task { await updater.check() }
+        })
         menu.addItem(ActionMenuItem(L("Settings…", "设置…"), key: ",", handler: openSettings))
         menu.addItem(ActionMenuItem(L("Quit Rex Lights", "退出 Rex Lights"), key: "q") { NSApp.terminate(nil) })
         return menu

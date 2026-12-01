@@ -89,6 +89,14 @@ claude mcp add --scope user rex-lights -- "/path/to/Rex Lights.app/Contents/MacO
 > 跳到**其他 session** 需要在 Rex 设置 → General 打开 **Remote Control**。
 > 不开的话只能聚焦 pane、把 Rex 调到前台，列表底部会有提示。
 
+## 安装与更新
+
+从 [Releases](https://github.com/rampagege/rex-lights/releases) 下载 `RexLights-<版本>.zip`，解压后把 `Rex Lights.app` 拖进「应用程序」。
+app 用的是自签名证书（没有 Apple 公证），**第一次打开要右键 → 打开**，或在 系统设置 → 隐私与安全性 里点「仍要打开」；之后就不再问。
+需要先装好 [Rex](https://www.superlogical.com/rex)。
+
+之后的版本 app 会自己检查（设置 → 通用 → 更新，默认开）：下载的安装包要通过发布密钥的签名校验、是 Rex Lights 本身、版本号对得上、代码签名有效，才会在退出后替换并重新打开。
+
 ## 构建
 
 需要 Xcode（Swift 6）和 macOS 14+。
@@ -99,6 +107,11 @@ scripts/build-app.sh --install  # 复制到 ~/Applications 并启动
 swift test                      # 单元测试
 scripts/mcp-smoke.py            # MCP 冒烟测试（临时宠物文件夹、英文模式，不动你的宠物）
 ```
+
+发布（维护者）：改 `VERSION`，写 `docs/releases/<版本>.md`，提交，然后 `scripts/release.sh`。
+它会跑测试、用「Rex Lights release」自签名身份打包（`scripts/make-signing-identity.sh`，每台 Mac 一次）、
+检查二进制里没有本机路径、用 `~/.config/rex-lights-release/update.key`（不在仓库里；丢了就只能让大家手动重装）
+签名 zip、打 tag、推送并上传到 GitHub Releases。
 
 ## 原理
 

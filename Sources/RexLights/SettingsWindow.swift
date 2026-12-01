@@ -43,6 +43,8 @@ enum SettingsTab: String, CaseIterable, Identifiable {
 struct SettingsView: View {
     @Bindable var settings: AppSettings
     let library: PetLibrary
+    /// Shows the version and installs updates; nil in preview renders.
+    var updater: Updater?
     /// Called with true while the preview size slider is being dragged.
     var onPreviewSizeEditing: (Bool) -> Void = { _ in }
     @AppStorage("settingsTab") private var storedTab: SettingsTab = .general
@@ -54,11 +56,12 @@ struct SettingsView: View {
     @State private var availableSounds = Sounds.Available()
 
     init(
-        settings: AppSettings, library: PetLibrary, tab: SettingsTab? = nil,
+        settings: AppSettings, library: PetLibrary, tab: SettingsTab? = nil, updater: Updater? = nil,
         onPreviewSizeEditing: @escaping (Bool) -> Void = { _ in }
     ) {
         self.settings = settings
         self.library = library
+        self.updater = updater
         self.pinnedTab = tab
         self.onPreviewSizeEditing = onPreviewSizeEditing
     }
@@ -168,6 +171,16 @@ struct SettingsView: View {
             ))
         }
 
+        Section {
+            LabeledContent(L("Version", "版本"), value: Updater.currentVersion)
+            Toggle(L("Check for updates automatically", "自动检查更新"), isOn: $settings.checkForUpdates)
+            if let updater {
+                updateRow(updater)
+            }
+        } header: {
+            Text(L("Updates", "更新"))
+        }
+
         Section(L("System", "系统")) {
             Picker(L("Language", "语言"), selection: $settings.language) {
                 Text(Lang.systemIsChinese ? L("System (中文)", "跟随系统（中文）") : L("System (English)", "跟随系统（English）"))
@@ -182,6 +195,55 @@ struct SettingsView: View {
             if let loginError {
                 Text(loginError).font(.caption).foregroundStyle(.red)
             }
+        }
+    }
+
+    /// What the updater is doing, and the button that fits.
+    @ViewBuilder private func updateRow(_ updater: Updater) -> some View {
+        switch updater.state {
+        case let .available(release):
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text(L("Rex Lights \(release.version) is available", "Rex Lights \(release.version) 可以更新了"))
+                        .fontWeight(.semibold)
+                    Spacer()
+                    Button(L("Install and Relaunch", "安装并重启")) { Task { await updater.install(release) } }
+                        .buttonStyle(.borderedProminent)
+                }
+                if !release.notes.isEmpty {
+                    Text(release.notes)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(8)
+                        .textSelection(.enabled)
+                }
+            }
+        case let .installing(release):
+            HStack {
+                ProgressView().controlSize(.small)
+                Text(L("Downloading and checking \(release.version)…", "正在下载并校验 \(release.version)…"))
+            }
+        default:
+            HStack {
+                Text(updateStatus(updater))
+                    .foregroundStyle(updater.state.isFailure ? Color.red : Color.secondary)
+                    .lineLimit(2)
+                Spacer()
+                Button(L("Check Now", "立即检查")) { Task { await updater.check() } }
+                    .disabled(updater.state == .checking)
+            }
+        }
+    }
+
+    private func updateStatus(_ updater: Updater) -> String {
+        switch updater.state {
+        case .checking: return L("Checking…", "正在检查…")
+        case .upToDate: return L("Up to date", "已经是最新版")
+        case let .failed(message): return message
+        default:
+            guard let checked = updater.lastChecked else { return L("Not checked yet", "还没检查过") }
+            return L("Last checked \(checked.formatted(date: .omitted, time: .shortened))",
+                     "上次检查 \(checked.formatted(date: .omitted, time: .shortened))")
         }
     }
 
@@ -434,18 +496,20 @@ final class SettingsWindowController {
     private var window: NSWindow?
     private let settings: AppSettings
     private let library: PetLibrary
+    private let updater: Updater
     /// Forwarded from the preview size slider (see `SettingsView`).
     var onPreviewSizeEditing: (Bool) -> Void = { _ in }
 
-    init(settings: AppSettings, library: PetLibrary) {
+    init(settings: AppSettings, library: PetLibrary, updater: Updater) {
         self.settings = settings
         self.library = library
+        self.updater = updater
     }
 
     func show() {
         if window == nil {
             let host = NSHostingController(rootView: SettingsView(
-                settings: settings, library: library,
+                settings: settings, library: library, updater: updater,
                 onPreviewSizeEditing: { [weak self] editing in self?.onPreviewSizeEditing(editing) }
             ))
             host.sizingOptions = .preferredContentSize

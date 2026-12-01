@@ -2,20 +2,42 @@
 # Builds "Rex Lights.app" into ./build.
 #   scripts/build-app.sh            build only
 #   scripts/build-app.sh --install  also copy to ~/Applications and launch it
+#   scripts/build-app.sh --release  the build scripts/release.sh publishes: no local
+#                                   paths or debug symbols in the binary, signed with
+#                                   the "Rex Lights release" identity
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
 APP="$ROOT/build/Rex Lights.app"
 BUNDLE_ID="dev.rexlights.RexLights"
-VERSION="0.1.0"
+VERSION="$(tr -d '[:space:]' < VERSION)"
+RELEASE=false
+INSTALL=false
+for arg in "$@"; do
+  case "$arg" in
+    --release) RELEASE=true ;;
+    --install) INSTALL=true ;;
+    *) echo "unknown option $arg"; exit 1 ;;
+  esac
+done
 
-swift build -c release --product RexLights
-BIN="$(swift build -c release --show-bin-path)/RexLights"
+if $RELEASE; then
+  # Its own build folder, with this checkout and the home folder written as . and ~.
+  FLAGS=(-c release --product RexLights --scratch-path "$ROOT/.build/dist"
+         -Xswiftc -file-prefix-map -Xswiftc "$ROOT=." -Xswiftc -file-prefix-map -Xswiftc "$HOME=~")
+  swift build "${FLAGS[@]}"
+  BIN="$(swift build "${FLAGS[@]}" --show-bin-path)/RexLights"
+else
+  swift build -c release --product RexLights
+  BIN="$(swift build -c release --show-bin-path)/RexLights"
+fi
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/RexLights"
+# Debug symbols name the object files by their full paths.
+$RELEASE && strip -S -x "$APP/Contents/MacOS/RexLights"
 # Text lives in code (L("English", "中文")); these folders only tell macOS
 # which languages exist, so per-app language in System Settings offers both.
 for lang in en zh-Hans; do
@@ -44,10 +66,14 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-codesign --force --sign - "$APP" >/dev/null
-echo "Built: $APP"
+if $RELEASE; then
+  codesign --force --timestamp=none --sign "Rex Lights release" "$APP" >/dev/null
+else
+  codesign --force --sign - "$APP" >/dev/null
+fi
+echo "Built: $APP ($VERSION)"
 
-if [[ "${1:-}" == "--install" ]]; then
+if $INSTALL; then
   DEST="$HOME/Applications/Rex Lights.app"
   mkdir -p "$HOME/Applications"
   pkill -x RexLights 2>/dev/null || true

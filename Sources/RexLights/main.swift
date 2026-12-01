@@ -12,7 +12,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var overview: OverviewController?
     private var pet: PetController?
     private var statusItem: StatusItemController?
-    private lazy var settingsWindow = SettingsWindowController(settings: settings, library: library)
+    private lazy var updater = Updater(settings: settings)
+    private lazy var settingsWindow = SettingsWindowController(settings: settings, library: library, updater: updater)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if quitIfAlreadyRunning() { return }
@@ -28,7 +29,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self?.pet?.resetPosition()
                 },
                 openSettings: { [weak self] in self?.settingsWindow.show() },
-                openOverview: { [weak self] in self?.overview?.toggle() }
+                openOverview: { [weak self] in self?.overview?.toggle() },
+                updater: updater
             ).make()
         }
         overview = OverviewController(monitor: monitor, settings: settings, feed: feed)
@@ -64,6 +66,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             monitor.recompute()
         }
         monitor.start()
+        updater.onChange = { [weak self] in self?.statusItem?.update() }
+        updater.start()
         if CommandLine.arguments.contains("--open-settings") { settingsWindow.show() }
     }
 
@@ -498,6 +502,34 @@ if arguments.dropFirst().first == "pet-preview" {
         exit(1)
     }
 }
+// Release tooling, used by scripts/release.sh.
+switch arguments.dropFirst().first {
+case "release-keygen":
+    exit(ReleaseTool.keygen())
+case "release-sign" where arguments.count > 2:
+    exit(ReleaseTool.sign(arguments[2]))
+case "check-update":
+    // Finds the latest release, downloads and checks it, installs nothing.
+    Task {
+        do {
+            guard let release = try await Updater.latest() else {
+                print("no release yet")
+                exit(0)
+            }
+            print("latest \(release.version), this is \(Updater.currentVersion)")
+            let app = try await Updater.download(release)
+            print("downloaded and verified: \(app.path)")
+            exit(0)
+        } catch {
+            print("failed: \(error.localizedDescription)")
+            exit(1)
+        }
+    }
+    dispatchMain()
+default:
+    break
+}
+
 if arguments.dropFirst().first == "screen-dump" {
     // RexLights screen-dump SESSION BLOCK: prints the screen as the previews
     // read it, and the prompt found on it. A debugging aid.

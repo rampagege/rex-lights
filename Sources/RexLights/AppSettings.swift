@@ -96,6 +96,8 @@ final class AppSettings {
     var shortcutProblem: String?
     /// Size of the hover preview, 1 = 900×520 pt of screen.
     var previewScale: Double { didSet { save(previewScale, "previewScale") } }
+    /// Look for a newer release on GitHub now and then.
+    var checkForUpdates: Bool { didSet { save(checkForUpdates, "checkForUpdates") } }
     /// Previews offer option buttons and a reply field that type into the agent.
     var allowAnswers: Bool { didSet { save(allowAnswers, "allowAnswers") } }
 
@@ -136,6 +138,7 @@ final class AppSettings {
         overviewShortcut = OverviewShortcut(rawValue: defaults.string(forKey: "overviewShortcut") ?? "") ?? .optionGrave
         allowAnswers = defaults.object(forKey: "allowAnswers") as? Bool ?? true
         previewScale = defaults.object(forKey: "previewScale") as? Double ?? 1
+        checkForUpdates = defaults.object(forKey: "checkForUpdates") as? Bool ?? true
         Lang.choice = language
     }
 
