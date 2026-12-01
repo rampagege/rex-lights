@@ -417,11 +417,14 @@ final class PreviewRenderer: NSObject, NSApplicationDelegate {
         let images: [NSBitmapImageRep] = SettingsTab.allCases.compactMap { tab in
             let host = NSHostingView(rootView: SettingsView(settings: settings, library: library, tab: tab)
                 .environment(\.colorScheme, .dark))
-            host.frame = NSRect(origin: .zero, size: host.fittingSize)
-            let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+            host.frame = NSRect(origin: .zero, size: SettingsView.size)
+            // The real window's style, so the title bar insets match.
+            let window = NSWindow(contentRect: host.frame, styleMask: .titled, backing: .buffered, defer: false)
+            SettingsWindowController.style(window)
             window.isReleasedWhenClosed = false
             window.appearance = NSAppearance(named: .darkAqua)
             window.contentView = host
+            window.setContentSize(SettingsView.size)
             host.layoutSubtreeIfNeeded()
             defer { window.close() }
             guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return nil }

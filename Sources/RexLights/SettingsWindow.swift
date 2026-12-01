@@ -4,23 +4,38 @@ import ServiceManagement
 import SwiftUI
 
 enum SettingsTab: String, CaseIterable, Identifiable {
-    case general, lightBar, pet
+    case general, sounds, lightBar, previews, pet
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .general: return L("General", "通用")
+        case .sounds: return L("Sounds", "提示音")
         case .lightBar: return L("Light Bar", "灯条")
+        case .previews: return L("Screen Previews", "画面预览")
         case .pet: return L("Pet", "宠物")
         }
     }
 
     var symbol: String {
         switch self {
-        case .general: return "gearshape"
+        case .general: return "gearshape.fill"
+        case .sounds: return "bell.fill"
         case .lightBar: return "light.strip.2"
-        case .pet: return "pawprint"
+        case .previews: return "square.grid.2x2.fill"
+        case .pet: return "pawprint.fill"
+        }
+    }
+
+    /// The tile behind the sidebar icon, as in System Settings.
+    var tint: Color {
+        switch self {
+        case .general: return Color(white: 0.55)
+        case .sounds: return Color(red: 0.98, green: 0.27, blue: 0.33)
+        case .lightBar: return Color(red: 1.0, green: 0.62, blue: 0.04)
+        case .previews: return Color(red: 0.04, green: 0.52, blue: 1.0)
+        case .pet: return Color(red: 0.69, green: 0.38, blue: 0.95)
         }
     }
 }
@@ -43,57 +58,80 @@ struct SettingsView: View {
 
     private var tab: SettingsTab { pinnedTab ?? storedTab }
 
+    static let size = CGSize(width: 700, height: 560)
+    static let sidebarWidth: CGFloat = 196
+    static let titleBarHeight: CGFloat = 30
+
     var body: some View {
-        VStack(spacing: 0) {
-            tabBar
-            Divider()
-            Form {
-                switch tab {
-                case .general: general
-                case .lightBar: lightBar
-                case .pet: pet
+        HStack(spacing: 0) {
+            sidebar
+            Divider().ignoresSafeArea()
+            VStack(alignment: .leading, spacing: 0) {
+                // In the title bar row, level with the window buttons.
+                Text(tab.title)
+                    .font(.system(size: 15, weight: .semibold))
+                    .frame(height: Self.titleBarHeight)
+                    .padding(.horizontal, 20)
+                Form {
+                    switch tab {
+                    case .general: general
+                    case .sounds: sounds
+                    case .lightBar: lightBar
+                    case .previews: previews
+                    case .pet: pet
+                    }
                 }
+                .formStyle(.grouped)
+                // One background under the title and the sections.
+                .scrollContentBackground(.hidden)
             }
-            .formStyle(.grouped)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .ignoresSafeArea(edges: .top)
         }
         .background(Color(nsColor: .windowBackgroundColor))
         .id(settings.language)
-        .frame(width: 460)
-        .fixedSize(horizontal: false, vertical: true)
+        .frame(width: Self.size.width, height: Self.size.height)
     }
 
-    // MARK: Tab bar
+    // MARK: Sidebar
 
-    /// Icon-over-label tabs, like a classic Preferences toolbar.
-    private var tabBar: some View {
-        HStack(spacing: 2) {
+    /// The panes, one row each with a coloured icon tile, like Rex's own
+    /// sidebar and System Settings.
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 2) {
             ForEach(SettingsTab.allCases) { item in
                 let selected = item == tab
                 Button {
                     storedTab = item
                 } label: {
-                    VStack(spacing: 3) {
+                    HStack(spacing: 8) {
                         Image(systemName: item.symbol)
-                            .font(.system(size: 17, weight: .regular))
-                            .frame(height: 20)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 20, height: 20)
+                            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(item.tint.gradient))
                         Text(item.title)
-                            .font(.system(size: 11))
+                            .font(.system(size: 13))
+                            .foregroundStyle(selected ? Color.white : Color.primary)
+                        Spacer(minLength: 0)
                     }
-                    .frame(minWidth: 64)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 6)
-                    .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
                     .background(
-                        RoundedRectangle(cornerRadius: 7)
-                            .fill(selected ? Color.primary.opacity(0.08) : Color.clear)
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(selected ? Color.accentColor : Color.clear)
                     )
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
+            Spacer(minLength: 0)
         }
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 10)
+        .padding(.top, 10)
+        .frame(width: Self.sidebarWidth)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(SidebarMaterial().ignoresSafeArea())
     }
 
     // MARK: General
@@ -102,8 +140,7 @@ struct SettingsView: View {
         Section(L("Show", "显示")) {
             Toggle(L("Light bar", "灯条"), isOn: $settings.barVisible)
             Toggle(L("Desktop pet", "桌面宠物"), isOn: $settings.petVisible)
-            Toggle(L("Captions", "字幕"), isOn: $settings.captionVisible)
-            Toggle(L("Idle / seen agents", "显示空闲 / 已看过的 agent"), isOn: $settings.showResting)
+            Toggle(L("Idle and seen agents", "空闲 / 已看过的 agent"), isOn: $settings.showResting)
         }
 
         Section {
@@ -124,37 +161,6 @@ struct SettingsView: View {
             ))
         }
 
-        Section(L("Sounds", "提示音")) {
-            Toggle(L("When an agent needs you", "agent 需要你时"), isOn: $settings.soundWhenNeeded)
-            Toggle(L("When an agent finishes", "agent 完成时"), isOn: $settings.soundWhenFinished)
-        }
-
-        Section {
-            Toggle(L("Show an agent's screen when hovering its light", "悬停灯珠时显示这个 agent 的画面"), isOn: $settings.hoverPreview)
-            LabeledContent(L("Hover preview size", "悬停画面大小")) {
-                HStack {
-                    Slider(value: rounded($settings.previewScale, to: 0.05), in: AppSettings.previewScaleRange)
-                    Text("\(Int((settings.previewScale * 100).rounded()))%").monospacedDigit().frame(width: 52, alignment: .trailing)
-                }
-            }
-            .disabled(!settings.hoverPreview)
-            Toggle(L("Button on the light bar for every agent's screen", "灯条上显示「所有 agent 的画面」按钮"), isOn: $settings.overviewButton)
-            Picker(L("Shortcut for every agent's screen", "打开所有 agent 画面的快捷键"), selection: $settings.overviewShortcut) {
-                ForEach(OverviewShortcut.allCases) { Text($0.label).tag($0) }
-            }
-            if let problem = settings.shortcutProblem {
-                Text(problem).font(.caption).foregroundStyle(.red)
-            }
-            Toggle(L("Answer prompts and reply from previews", "在预览里选确认选项、回复"), isOn: $settings.allowAnswers)
-        } header: {
-            Text(L("Screen previews", "画面预览"))
-        } footer: {
-            footer(L(
-                "Previews read the terminal's screen once a second while they're open, and keep nothing on disk. They show what's in the terminal, tokens included, so mind screen sharing. Before an option is picked, the screen is read again: if the prompt changed, or the agent is no longer the program in front, nothing is sent. On US keyboards ⌥` is also the accent key (à, è); pick another shortcut if you type those.",
-                "预览打开时每秒读一次终端画面，不写磁盘。画面里有什么就显示什么（包括 token），屏幕共享时注意。选选项之前会重新读一次画面：确认框变了，或前台已经不是 agent，就不发送。美式键盘上 ⌥` 也是输入 à、è 的重音键，常打这些字母的话换一个快捷键。"
-            ))
-        }
-
         Section(L("System", "系统")) {
             Picker(L("Language", "语言"), selection: $settings.language) {
                 Text(Lang.systemIsChinese ? L("System (中文)", "跟随系统（中文）") : L("System (English)", "跟随系统（English）"))
@@ -169,6 +175,65 @@ struct SettingsView: View {
             if let loginError {
                 Text(loginError).font(.caption).foregroundStyle(.red)
             }
+        }
+    }
+
+    // MARK: Sounds
+
+    @ViewBuilder private var sounds: some View {
+        Section {
+            Toggle(L("When an agent needs you", "agent 需要你时"), isOn: $settings.soundWhenNeeded)
+            Toggle(L("When an agent finishes", "agent 完成时"), isOn: $settings.soundWhenFinished)
+        } footer: {
+            footer(L(
+                "Needing you plays Glass, finishing plays Pop; at most one sound every three seconds.",
+                "需要你时播放 Glass，完成时播放 Pop；三秒内最多响一次。"
+            ))
+        }
+    }
+
+    // MARK: Screen previews
+
+    @ViewBuilder private var previews: some View {
+        Section {
+            Toggle(L("Show that agent's screen", "显示这个 agent 的画面"), isOn: $settings.hoverPreview)
+            LabeledContent(L("Size", "大小")) {
+                HStack {
+                    Slider(value: rounded($settings.previewScale, to: 0.05), in: AppSettings.previewScaleRange)
+                    Text("\(Int((settings.previewScale * 100).rounded()))%").monospacedDigit().frame(width: 52, alignment: .trailing)
+                }
+            }
+            .disabled(!settings.hoverPreview)
+        } header: {
+            Text(L("Hovering a light", "悬停灯珠"))
+        }
+
+        Section {
+            Toggle(L("Button on the light bar", "灯条上的按钮"), isOn: $settings.overviewButton)
+            Picker(L("Shortcut", "快捷键"), selection: $settings.overviewShortcut) {
+                ForEach(OverviewShortcut.allCases) { Text($0.label).tag($0) }
+            }
+            if let problem = settings.shortcutProblem {
+                Text(problem).font(.caption).foregroundStyle(.red)
+            }
+        } header: {
+            Text(L("Every agent's screen", "所有 agent 的画面"))
+        } footer: {
+            footer(L(
+                "On US keyboards ⌥` is also the accent key (à, è); pick another shortcut if you type those.",
+                "美式键盘上 ⌥` 也是输入 à、è 的重音键，常打这些字母的话换一个快捷键。"
+            ))
+        }
+
+        Section {
+            Toggle(L("Pick options and reply from previews", "在预览里选确认选项、回复"), isOn: $settings.allowAnswers)
+        } header: {
+            Text(L("Answering", "回答"))
+        } footer: {
+            footer(L(
+                "Previews read the terminal's screen once a second while they're open, and keep nothing on disk. They show what's in the terminal, tokens included, so mind screen sharing. Before an option is picked, the screen is read again: if the prompt changed, or the agent is no longer the program in front, nothing is sent.",
+                "预览打开时每秒读一次终端画面，不写磁盘。画面里有什么就显示什么（包括 token），屏幕共享时注意。选选项之前会重新读一次画面：确认框变了，或前台已经不是 agent，就不发送。"
+            ))
         }
     }
 
@@ -225,7 +290,6 @@ struct SettingsView: View {
 
     @ViewBuilder private var pet: some View {
         Section {
-            Toggle(L("Show pet", "显示宠物"), isOn: $settings.petVisible)
             Picker(L("Pet", "宠物"), selection: $settings.petPack) {
                 Text(L("\(PetPackName.builtinName) (built-in)", "\(PetPackName.builtinName)（内置）")).tag("")
                 ForEach(library.packs, id: \.self) { Text($0).tag($0) }
@@ -242,8 +306,6 @@ struct SettingsView: View {
             if let error = library.error {
                 Text(error).font(.caption).foregroundStyle(.red)
             }
-        } header: {
-            Text(L("Pet", "宠物"))
         }
 
         Section {
@@ -322,9 +384,9 @@ final class SettingsWindowController {
         if window == nil {
             let host = NSHostingController(rootView: SettingsView(settings: settings, library: library))
             host.sizingOptions = .preferredContentSize
-            let window = TopAnchoredWindow(contentViewController: host)
+            let window = NSWindow(contentViewController: host)
             window.title = Self.title
-            window.styleMask = [.titled, .closable]
+            Self.style(window)
             window.isReleasedWhenClosed = false
             window.center()
             self.window = window
@@ -335,28 +397,29 @@ final class SettingsWindowController {
 
     private static var title: String { L("Rex Lights Settings", "Rex Lights 设置") }
 
+    /// The sidebar runs up under the title bar, and the pane's title sits in
+    /// it, as in Rex and System Settings.
+    static func style(_ window: NSWindow) {
+        window.styleMask = [.titled, .closable, .fullSizeContentView]
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+    }
+
     /// Re-titles the window after a language change; its content follows on its own.
     func languageChanged() {
         window?.title = Self.title
     }
 }
 
-/// Grows and shrinks from the top edge when the content's height changes
-/// (switching tabs), the way Preferences windows do, instead of moving the
-/// title bar.
-final class TopAnchoredWindow: NSWindow {
-    override func setFrame(_ frameRect: NSRect, display flag: Bool) {
-        super.setFrame(topAnchored(frameRect), display: flag)
+/// The translucent sidebar background of Mac settings windows.
+private struct SidebarMaterial: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = .sidebar
+        view.blendingMode = .behindWindow
+        view.state = .followsWindowActiveState
+        return view
     }
 
-    override func setFrame(_ frameRect: NSRect, display displayFlag: Bool, animate animateFlag: Bool) {
-        super.setFrame(topAnchored(frameRect), display: displayFlag, animate: animateFlag)
-    }
-
-    private func topAnchored(_ rect: NSRect) -> NSRect {
-        guard isVisible, rect.size != frame.size, rect.origin == frame.origin else { return rect }
-        var anchored = rect
-        anchored.origin.y = frame.maxY - rect.height
-        return anchored
-    }
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {}
 }
