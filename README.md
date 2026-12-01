@@ -92,7 +92,8 @@ claude mcp add --scope user rex-lights -- "/path/to/Rex Lights.app/Contents/MacO
 ## 安装与更新
 
 从 [Releases](https://github.com/rampagege/rex-lights/releases) 下载 `RexLights-<版本>.zip`，解压后把 `Rex Lights.app` 拖进「应用程序」。
-app 用的是自签名证书（没有 Apple 公证），**第一次打开要右键 → 打开**，或在 系统设置 → 隐私与安全性 里点「仍要打开」；之后就不再问。
+app 用的是自签名证书（没有 Apple 公证），第一次打开会被拦下：点「完成」，到 **系统设置 → 隐私与安全性**，往下拉点「仍要打开」，输密码确认；之后就不再问。（macOS 15 起「右键 → 打开」已经绕不过去了。）
+也可以在终端里去掉隔离标记再打开：`xattr -dr com.apple.quarantine "/Applications/Rex Lights.app"`。
 需要先装好 [Rex](https://www.superlogical.com/rex)。
 
 之后的版本 app 会自己检查（设置 → 通用 → 更新，默认开）：下载的安装包要通过发布密钥的签名校验、是 Rex Lights 本身、版本号对得上、代码签名有效，才会在退出后替换并重新打开。
