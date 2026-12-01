@@ -411,3 +411,22 @@ struct MenuBarSummaryTests {
         #expect(MenuBarSummary.segments(counts: [.resting: 5], showIdle: false).isEmpty)
     }
 }
+
+@Suite("Sound choices")
+struct SoundListTests {
+    @Test func namesComeFromPlayableFiles() {
+        let files = ["Glass.aiff", "notification.wav", ".DS_Store", "readme.txt", "Ping.AIFF", "Glass.caf", "a.mp3"]
+        #expect(SoundList.names(from: files) == ["a", "Glass", "notification", "Ping"])
+    }
+
+    @Test func oldOnOffSettingsCarryOver() {
+        // Never saved a sound: the old switch decides, with the sound it used to play.
+        #expect(SoundList.migrated(stored: nil, legacyOn: nil, defaultOn: true, legacySound: "Glass") == "Glass")
+        #expect(SoundList.migrated(stored: nil, legacyOn: false, defaultOn: true, legacySound: "Glass") == "")
+        #expect(SoundList.migrated(stored: nil, legacyOn: true, defaultOn: false, legacySound: "Pop") == "Pop")
+        #expect(SoundList.migrated(stored: nil, legacyOn: nil, defaultOn: false, legacySound: "Pop") == "")
+        // A saved choice wins, "" (none) included.
+        #expect(SoundList.migrated(stored: "", legacyOn: true, defaultOn: true, legacySound: "Glass") == "")
+        #expect(SoundList.migrated(stored: "Hero", legacyOn: false, defaultOn: true, legacySound: "Glass") == "Hero")
+    }
+}

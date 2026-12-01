@@ -39,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         pet = PetController(monitor: monitor, settings: settings, library: library, menuProvider: menu)
         statusItem = StatusItemController(monitor: monitor, menuBuilder: menu)
+        settingsWindow.onPreviewSizeEditing = { [weak self] editing in self?.bar?.previewSizeEditing(editing) }
 
         monitor.onChange.append { [weak self] in
             self?.bar?.update()

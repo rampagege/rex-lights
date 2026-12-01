@@ -277,10 +277,10 @@ final class AgentMonitor {
             let becameFinished = newSignals.contains { id, s in
                 s == .finished && signals[id] != nil && signals[id] != .finished
             }
-            if becameNeeded, settings.soundWhenNeeded {
-                playSound("Glass")
-            } else if becameFinished, settings.soundWhenFinished {
-                playSound("Pop")
+            if becameNeeded, !settings.neededSound.isEmpty {
+                playSound(settings.neededSound)
+            } else if becameFinished, !settings.finishedSound.isEmpty {
+                playSound(settings.finishedSound)
             }
         }
 

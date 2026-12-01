@@ -81,8 +81,9 @@ final class AppSettings {
     var finishedMinutes: Double { didSet { save(finishedMinutes, "finishedMinutes") } }
 
     // Sounds.
-    var soundWhenNeeded: Bool { didSet { save(soundWhenNeeded, "soundWhenNeeded") } }
-    var soundWhenFinished: Bool { didSet { save(soundWhenFinished, "soundWhenFinished") } }
+    /// The sound played when an agent needs you or finishes, by name; "" is none.
+    var neededSound: String { didSet { save(neededSound, "neededSound") } }
+    var finishedSound: String { didSet { save(finishedSound, "finishedSound") } }
 
     // Screen previews.
     /// Resting the pointer on a light shows that agent's screen.
@@ -121,8 +122,14 @@ final class AppSettings {
         captionWidth = defaults.object(forKey: "captionWidth") as? Double ?? 240
         showResting = defaults.object(forKey: "showResting") as? Bool ?? true
         finishedMinutes = defaults.object(forKey: "finishedMinutes") as? Double ?? 30
-        soundWhenNeeded = defaults.object(forKey: "soundWhenNeeded") as? Bool ?? true
-        soundWhenFinished = defaults.object(forKey: "soundWhenFinished") as? Bool ?? false
+        neededSound = SoundList.migrated(
+            stored: defaults.string(forKey: "neededSound"),
+            legacyOn: defaults.object(forKey: "soundWhenNeeded") as? Bool, defaultOn: true, legacySound: "Glass"
+        )
+        finishedSound = SoundList.migrated(
+            stored: defaults.string(forKey: "finishedSound"),
+            legacyOn: defaults.object(forKey: "soundWhenFinished") as? Bool, defaultOn: false, legacySound: "Pop"
+        )
         hoverPreview = defaults.object(forKey: "hoverPreview") as? Bool ?? true
         overviewButton = defaults.object(forKey: "overviewButton") as? Bool ?? true
         overviewShortcut = OverviewShortcut(rawValue: defaults.string(forKey: "overviewShortcut") ?? "") ?? .optionGrave

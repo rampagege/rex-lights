@@ -53,6 +53,9 @@ final class AgentPopover: NSObject, NSPopoverDelegate {
     /// What to show when the popover opens. The content only follows it
     /// while the popover is shown: a hidden card would keep reading screens.
     private var pendingPreviewAgentID: String?
+    /// Held open from elsewhere (the size slider in Settings), wherever the
+    /// pointer is.
+    private var pinned = false
 
     init(monitor: AgentMonitor, feed: ScreenFeed? = nil, onSelect: @escaping (Agent) -> Void) {
         super.init()
@@ -97,7 +100,7 @@ final class AgentPopover: NSObject, NSPopoverDelegate {
     /// Switches between the list (nil) and an agent's preview, and moves the
     /// popover's arrow to `rect`. Ignored while a reply is being typed.
     func retarget(previewAgentID: String?, rect: @escaping () -> NSRect) {
-        guard !isTyping else { return }
+        guard !isTyping, !pinned else { return }
         anchorRect = rect
         pendingPreviewAgentID = previewAgentID
         guard popover.isShown else { return }
@@ -116,6 +119,26 @@ final class AgentPopover: NSObject, NSPopoverDelegate {
         let edge: NSRectEdge = window.frame.midY > screen.midY ? .minY : .maxY
         popover.show(relativeTo: rect(), of: view, preferredEdge: edge)
         startCloseTimer()
+    }
+
+    /// Shows an agent's preview and keeps it open, wherever the pointer is,
+    /// until `unpin()`.
+    func pin(previewAgentID: String, from view: NSView, rect: @escaping () -> NSRect) {
+        hoverTask?.cancel()
+        pinned = true
+        anchorRect = rect
+        pendingPreviewAgentID = previewAgentID
+        if popover.isShown {
+            content.previewAgentID = previewAgentID
+            popover.positioningRect = rect()
+        } else {
+            show(from: view, rect: rect)
+        }
+    }
+
+    /// Back to closing once the pointer is away from the bar and the popover.
+    func unpin() {
+        pinned = false
     }
 
     /// Closes the list while a right-click menu is open and keeps it closed
@@ -155,7 +178,7 @@ final class AgentPopover: NSObject, NSPopoverDelegate {
         let point = NSEvent.mouseLocation
         let inAnchor = anchorView?.window?.frame.contains(point) ?? false
         let inPopover = popover.contentViewController?.view.window?.frame.insetBy(dx: -6, dy: -6).contains(point) ?? false
-        if inAnchor || inPopover || isTyping {
+        if inAnchor || inPopover || isTyping || pinned {
             outsideSince = nil
         } else if let since = outsideSince {
             if Date().timeIntervalSince(since) > 0.45 { close() }

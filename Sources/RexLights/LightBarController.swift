@@ -14,6 +14,7 @@ final class LightBarController: NSObject, NSWindowDelegate {
     /// popover shows and where it points.
     private var hoverTarget: LightBarView.HoverTarget = .none
     private var retargetTask: Task<Void, Never>?
+    private var sizePreviewEnd: Task<Void, Never>?
     /// The pointer went to the overview button (which opens no popover) and
     /// hasn't been on a light or the caption since.
     private var cameFromButton = false
@@ -150,6 +151,26 @@ final class LightBarController: NSObject, NSWindowDelegate {
     }
 
     // MARK: Previews
+
+    /// While the preview size slider in Settings is dragged, the first
+    /// light's preview stays open at the size being picked; it goes away a
+    /// moment after the slider is let go.
+    func previewSizeEditing(_ editing: Bool) {
+        sizePreviewEnd?.cancel()
+        if editing {
+            guard settings.barVisible, settings.hoverPreview, let agent = monitor.visibleAgents.first else { return }
+            let id = agent.id
+            popover.pin(previewAgentID: id, from: bar) { [weak self] in
+                self?.bar.lightRect(for: id) ?? self?.bar.capsuleFrame ?? .zero
+            }
+        } else {
+            sizePreviewEnd = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(1.5))
+                guard !Task.isCancelled else { return }
+                self?.popover.unpin()
+            }
+        }
+    }
 
     private var previewAgentID: String? {
         guard settings.hoverPreview, case let .light(id) = hoverTarget else { return nil }

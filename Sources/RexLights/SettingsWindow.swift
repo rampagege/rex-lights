@@ -43,17 +43,24 @@ enum SettingsTab: String, CaseIterable, Identifiable {
 struct SettingsView: View {
     @Bindable var settings: AppSettings
     let library: PetLibrary
+    /// Called with true while the preview size slider is being dragged.
+    var onPreviewSizeEditing: (Bool) -> Void = { _ in }
     @AppStorage("settingsTab") private var storedTab: SettingsTab = .general
     /// Pins a tab (for preview renders); otherwise the last one used.
     private let pinnedTab: SettingsTab?
     @State private var copiedMCP = false
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginError: String?
+    @State private var availableSounds = Sounds.Available()
 
-    init(settings: AppSettings, library: PetLibrary, tab: SettingsTab? = nil) {
+    init(
+        settings: AppSettings, library: PetLibrary, tab: SettingsTab? = nil,
+        onPreviewSizeEditing: @escaping (Bool) -> Void = { _ in }
+    ) {
         self.settings = settings
         self.library = library
         self.pinnedTab = tab
+        self.onPreviewSizeEditing = onPreviewSizeEditing
     }
 
     private var tab: SettingsTab { pinnedTab ?? storedTab }
@@ -75,7 +82,7 @@ struct SettingsView: View {
                 Form {
                     switch tab {
                     case .general: general
-                    case .sounds: sounds
+                    case .sounds: soundsPane
                     case .lightBar: lightBar
                     case .previews: previews
                     case .pet: pet
@@ -180,15 +187,61 @@ struct SettingsView: View {
 
     // MARK: Sounds
 
-    @ViewBuilder private var sounds: some View {
+    @ViewBuilder private var soundsPane: some View {
         Section {
-            Toggle(L("When an agent needs you", "agent 需要你时"), isOn: $settings.soundWhenNeeded)
-            Toggle(L("When an agent finishes", "agent 完成时"), isOn: $settings.soundWhenFinished)
+            soundRow(L("When an agent needs you", "agent 需要你时"), selection: $settings.neededSound)
+            soundRow(L("When an agent finishes", "agent 完成时"), selection: $settings.finishedSound)
         } footer: {
-            footer(L(
-                "Needing you plays Glass, finishing plays Pop; at most one sound every three seconds.",
-                "需要你时播放 Glass，完成时播放 Pop；三秒内最多响一次。"
-            ))
+            VStack(alignment: .leading, spacing: 10) {
+                footer(L(
+                    "Picking a sound plays it. Sounds you put in ~/Library/Sounds (.aiff, .wav, .caf, .mp3, .m4a) are listed after the built-in ones. At most one sound every three seconds; when both happen at once, the one for needing you plays.",
+                    "选中一个声音会先播放一遍。放进 ~/Library/Sounds 的声音（.aiff、.wav、.caf、.mp3、.m4a）排在系统声音后面。三秒内最多响一次；两件事同时发生时，播放「需要你」的那个。"
+                ))
+                Button(L("Open Sounds Folder", "打开声音文件夹")) { Sounds.openUserFolder() }
+            }
+        }
+        // Read the folders each time the pane opens, so added files show up.
+        .onAppear { availableSounds = Sounds.available() }
+    }
+
+    /// A sound picker with "None" first, the built-in sounds, then added
+    /// ones, and a button to hear the current one again.
+    private func soundRow(_ title: String, selection: Binding<String>) -> some View {
+        let current = selection.wrappedValue
+        let pick = Binding(
+            get: { selection.wrappedValue },
+            set: { name in
+                selection.wrappedValue = name
+                Sounds.preview(name)
+            }
+        )
+        return LabeledContent(title) {
+            HStack(spacing: 6) {
+                Picker(title, selection: pick) {
+                    Text(L("None", "无")).tag("")
+                    Divider()
+                    ForEach(availableSounds.system, id: \.self) { Text($0).tag($0) }
+                    if !availableSounds.added.isEmpty {
+                        Divider()
+                        ForEach(availableSounds.added, id: \.self) { Text($0).tag($0) }
+                    }
+                    if !current.isEmpty, !availableSounds.contains(current) {
+                        Text(L("\(current) (missing)", "\(current)（找不到）")).tag(current)
+                    }
+                }
+                .labelsHidden()
+                .fixedSize()
+                Button {
+                    Sounds.preview(current)
+                } label: {
+                    Image(systemName: "play.circle.fill")
+                        .font(.system(size: 16))
+                }
+                .buttonStyle(.borderless)
+                .disabled(current.isEmpty)
+                .help(L("Play", "试听"))
+                .accessibilityLabel(L("Play \(title)", "试听：\(title)"))
+            }
         }
     }
 
@@ -199,7 +252,10 @@ struct SettingsView: View {
             Toggle(L("Show that agent's screen", "显示这个 agent 的画面"), isOn: $settings.hoverPreview)
             LabeledContent(L("Size", "大小")) {
                 HStack {
-                    Slider(value: rounded($settings.previewScale, to: 0.05), in: AppSettings.previewScaleRange)
+                    // Dragging shows the first light's preview at this size.
+                    Slider(value: rounded($settings.previewScale, to: 0.05), in: AppSettings.previewScaleRange) { editing in
+                        onPreviewSizeEditing(editing)
+                    }
                     Text("\(Int((settings.previewScale * 100).rounded()))%").monospacedDigit().frame(width: 52, alignment: .trailing)
                 }
             }
@@ -374,6 +430,8 @@ final class SettingsWindowController {
     private var window: NSWindow?
     private let settings: AppSettings
     private let library: PetLibrary
+    /// Forwarded from the preview size slider (see `SettingsView`).
+    var onPreviewSizeEditing: (Bool) -> Void = { _ in }
 
     init(settings: AppSettings, library: PetLibrary) {
         self.settings = settings
@@ -382,7 +440,10 @@ final class SettingsWindowController {
 
     func show() {
         if window == nil {
-            let host = NSHostingController(rootView: SettingsView(settings: settings, library: library))
+            let host = NSHostingController(rootView: SettingsView(
+                settings: settings, library: library,
+                onPreviewSizeEditing: { [weak self] editing in self?.onPreviewSizeEditing(editing) }
+            ))
             host.sizingOptions = .preferredContentSize
             let window = NSWindow(contentViewController: host)
             window.title = Self.title

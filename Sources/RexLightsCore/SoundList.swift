@@ -1,0 +1,29 @@
+import Foundation
+
+/// The sounds a person can pick for an alert, by the name `NSSound(named:)`
+/// plays them under.
+public enum SoundList {
+    public static let extensions: Set<String> = ["aiff", "aif", "wav", "caf", "mp3", "m4a"]
+
+    /// Playable names from a folder's file names: no extension, each once,
+    /// sorted the way Finder does.
+    public static func names(from files: [String]) -> [String] {
+        var seen = Set<String>()
+        var names: [String] = []
+        for file in files {
+            let path = file as NSString
+            guard extensions.contains(path.pathExtension.lowercased()) else { continue }
+            let name = path.deletingPathExtension
+            guard !name.isEmpty, !name.hasPrefix("."), seen.insert(name).inserted else { continue }
+            names.append(name)
+        }
+        return names.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    /// The sound to use when none has been saved yet: older versions only had
+    /// an on/off switch, which played `legacySound`. "" means no sound.
+    public static func migrated(stored: String?, legacyOn: Bool?, defaultOn: Bool, legacySound: String) -> String {
+        if let stored { return stored }
+        return (legacyOn ?? defaultOn) ? legacySound : ""
+    }
+}
