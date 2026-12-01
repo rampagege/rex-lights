@@ -41,3 +41,35 @@ struct UpdateTests {
         #expect(throws: (any Error).self) { try UpdateRelease.parse(Data(#"{"tag_name":"v1","assets":[]}"#.utf8)) }
     }
 }
+
+@Suite("Release notes")
+struct ReleaseNotesTests {
+    private let body = """
+    The first release.
+
+    ### Features
+    - **Light bar**: one light per agent.
+    - Overview.
+
+    **Full changelog**: https://github.com/a/b/commits/v1.0.0
+
+    ---
+
+    ## 中文
+
+    第一个版本。
+
+    ### 功能
+    - **灯条**：一颗灯一个 agent。
+    - 总览。
+    """
+
+    @Test func showsOnlyTheAppsLanguageAsPlainText() {
+        #expect(ReleaseNotes.section(body, chinese: false) == "The first release.\n\nFeatures\n• Light bar: one light per agent.\n• Overview.")
+        #expect(ReleaseNotes.section(body, chinese: true) == "第一个版本。\n\n功能\n• 灯条：一颗灯一个 agent。\n• 总览。")
+    }
+
+    @Test func notesWithoutAChineseSectionShowWhole() {
+        #expect(ReleaseNotes.section("- One\n- Two", chinese: true) == "• One\n• Two")
+    }
+}

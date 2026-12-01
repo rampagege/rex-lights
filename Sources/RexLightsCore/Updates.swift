@@ -88,3 +88,37 @@ public struct UpdateRelease: Equatable, Sendable {
         )
     }
 }
+
+/// Release notes are written English first, then a "## 中文" section with the
+/// same points. The app shows only the part in its language, as plain text.
+public enum ReleaseNotes {
+    public static let chineseHeading = "## 中文"
+
+    public static func section(_ body: String, chinese: Bool) -> String {
+        let lines = body.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
+        let part: ArraySlice<String>
+        if let split = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == chineseHeading }) {
+            part = chinese ? lines[(split + 1)...] : lines[..<split]
+        } else {
+            part = lines[...]
+        }
+        return plain(part)
+    }
+
+    /// Markdown made readable as plain text: headings lose their marks, rules
+    /// and links to the full changelog go, bullets become dots.
+    static func plain(_ lines: ArraySlice<String>) -> String {
+        var out: [String] = []
+        for raw in lines {
+            var line = raw.trimmingCharacters(in: .whitespaces)
+            if line == "---" || line.hasPrefix("**Full changelog") || line.hasPrefix("**完整变更") { continue }
+            while line.hasPrefix("#") { line.removeFirst() }
+            line = line.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "**", with: "")
+            if line.hasPrefix("- ") { line = "• " + line.dropFirst(2) }
+            if line.isEmpty, out.last?.isEmpty ?? true { continue }
+            out.append(line)
+        }
+        while out.last?.isEmpty == true { out.removeLast() }
+        return out.joined(separator: "\n")
+    }
+}

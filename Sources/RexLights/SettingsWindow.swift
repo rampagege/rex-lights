@@ -210,11 +210,12 @@ struct SettingsView: View {
                     Button(L("Install and Relaunch", "安装并重启")) { Task { await updater.install(release) } }
                         .buttonStyle(.borderedProminent)
                 }
-                if !release.notes.isEmpty {
-                    Text(release.notes)
+                let notes = ReleaseNotes.section(release.notes, chinese: Lang.isChinese)
+                if !notes.isEmpty {
+                    Text(notes)
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                        .lineLimit(8)
+                        .lineLimit(12)
                         .textSelection(.enabled)
                 }
             }
