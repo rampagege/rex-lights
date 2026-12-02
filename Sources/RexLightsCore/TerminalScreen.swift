@@ -90,6 +90,15 @@ public struct TerminalScreen: Equatable, Sendable {
         guard let foregroundPID else { return false }
         return owners[recordID] == foregroundPID
     }
+
+    /// The record whose process is in front: the root (id "") when it is
+    /// one of them, else the only one. Nil when none is, or several are
+    /// and none is the root.
+    public var recordInFront: String? {
+        let front = owners.keys.filter(inFront(record:))
+        if front.contains("") { return "" }
+        return front.count == 1 ? front.first : nil
+    }
 }
 
 /// Reads the HTML that a terminal block's `format` method returns with

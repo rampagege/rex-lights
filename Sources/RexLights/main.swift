@@ -632,32 +632,42 @@ if arguments.dropFirst().first == "screen-dump" {
 }
 
 if arguments.dropFirst().first == "answer" {
-    // RexLights answer SESSION BLOCK choose N | reply TEXT: answers a terminal
-    // the way the preview buttons do, checks included. A debugging aid.
-    guard arguments.count == 6, ["choose", "reply"].contains(arguments[4]), let url = RexCLI.locate() else {
-        FileHandle.standardError.write(Data("usage: RexLights answer SESSION BLOCK choose N | reply TEXT\n".utf8))
+    // RexLights answer SESSION BLOCK [--record ID] choose N | reply TEXT:
+    // answers a terminal the way the preview buttons do, checks included.
+    // The record defaults to the one whose process is in front. A debugging aid.
+    var rest = Array(arguments.dropFirst(2))
+    var record: String?
+    if let flag = rest.firstIndex(of: "--record"), flag + 1 < rest.count {
+        record = rest[flag + 1]
+        rest.removeSubrange(flag...flag + 1)
+    }
+    guard rest.count == 4, ["choose", "reply"].contains(rest[2]), let url = RexCLI.locate() else {
+        FileHandle.standardError.write(Data("usage: RexLights answer SESSION BLOCK [--record ID] choose N | reply TEXT\n".utf8))
         exit(2)
     }
     let cli = RexCLI(executable: url)
-    let target = ScreenTarget(sessionID: arguments[2], blockID: arguments[3])
-    let agent = Agent(
-        sessionID: target.sessionID, sessionLabel: "test", windowID: nil, windowIndex: nil,
-        blockID: target.blockID, recordID: "", state: .blocked, app: nil, title: "test",
-        msg: nil, kind: nil, progress: nil, updatedAt: nil
-    )
+    let target = ScreenTarget(sessionID: rest[0], blockID: rest[1])
     Task {
         let feed = ScreenFeed { _ in cli }
+        let screen = await feed.readNow(target)
+        guard let recordID = record ?? screen?.recordInFront else {
+            print(screen == nil ? "can't read the screen" : "no single record's process is in front; pass --record ID")
+            exit(1)
+        }
+        let agent = Agent(
+            sessionID: target.sessionID, sessionLabel: "test", windowID: nil, windowIndex: nil,
+            blockID: target.blockID, recordID: recordID, state: .blocked, app: nil, title: "test",
+            msg: nil, kind: nil, progress: nil, updatedAt: nil
+        )
         let result: ScreenFeed.SendResult
-        if arguments[4] == "choose" {
-            guard let n = Int(arguments[5]),
-                  let screen = await feed.readNow(target),
-                  let prompt = ChoicePrompt.detect(in: screen.texts) else {
+        if rest[2] == "choose" {
+            guard let n = Int(rest[3]), let screen, let prompt = ChoicePrompt.detect(in: screen.texts) else {
                 print("no prompt on screen")
                 exit(1)
             }
             result = await feed.choose(n - 1, of: prompt, agent: agent)
         } else {
-            result = await feed.reply(arguments[5], agent: agent)
+            result = await feed.reply(rest[3], agent: agent)
         }
         print("\(result)")
         exit(result == .sent ? 0 : 1)

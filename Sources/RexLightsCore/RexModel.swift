@@ -34,13 +34,23 @@ public struct RexModel: Sendable, Equatable {
     /// Applies a snapshot, then the events that arrived while it was being
     /// taken: it may have read a terminal before they happened, and without
     /// them a record added meanwhile would vanish and a removed one return.
+    /// It may also have read one after: an update older than the record the
+    /// snapshot holds is skipped.
     /// - Returns: `true` when an event still refers to something the
     ///   snapshot lacks and another snapshot should be fetched.
     @discardableResult
     public mutating func apply(snapshot: RexSnapshot, replaying events: [RexEvent]) -> Bool {
         apply(snapshot: snapshot)
         var missing = false
-        for event in events where apply(event) { missing = true }
+        for event in events {
+            if case let .statusChanged(_, blockID, record) = event,
+               let held = blocks[blockID]?.records[record.id],
+               let heldAt = held.updatedAt, let eventAt = record.updatedAt,
+               heldAt > eventAt {
+                continue
+            }
+            if apply(event) { missing = true }
+        }
         return missing
     }
 

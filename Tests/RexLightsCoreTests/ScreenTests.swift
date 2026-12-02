@@ -111,6 +111,21 @@ struct TerminalHTMLTests {
         #expect(screen.inFront(record: "build"))
         #expect(!screen.inFront(record: ""))
         #expect(!screen.inFront(record: "other"))
+        #expect(screen.recordInFront == "build")
+    }
+
+    /// Picking the record to answer when none is named: the root among the
+    /// ones in front (Claude Code's background agents share its process),
+    /// else the only one.
+    @Test func picksTheRecordInFront() {
+        func screen(_ owners: [String: Int]) -> TerminalScreen {
+            TerminalScreen(lines: [], columns: 80, rows: 2, foregroundPID: 42, owners: owners)
+        }
+        #expect(screen(["build": 42]).recordInFront == "build")
+        #expect(screen(["": 42, "bg1": 42]).recordInFront == "")
+        #expect(screen(["a": 42, "b": 42]).recordInFront == nil)
+        #expect(screen(["": 7]).recordInFront == nil)
+        #expect(TerminalScreen(lines: [], columns: 80, rows: 2, owners: ["": 42]).recordInFront == nil)
     }
 
     @Test func unknownSizeKeepsABoundedTail() {

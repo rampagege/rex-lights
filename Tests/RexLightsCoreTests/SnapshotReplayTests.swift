@@ -42,6 +42,26 @@ struct SnapshotReplayTests {
         #expect(model.agents().map(\.recordID) == ["new"])
     }
 
+    /// The snapshot read the record after an update that arrived meanwhile:
+    /// replaying the older update mustn't take it back.
+    @Test func anOlderUpdateDoesNotUndoTheSnapshot() {
+        let done = StatusRecord(id: "", state: .done, updatedAt: now.addingTimeInterval(101))
+        let working = StatusRecord(id: "", state: .working, updatedAt: now.addingTimeInterval(100))
+        var model = RexModel()
+        model.apply(snapshot: snapshot(["": done]), replaying: [
+            .statusChanged(sessionID: "s1", blockID: "b1", record: working),
+        ])
+        #expect(model.agents().map(\.state) == [.done])
+
+        // A newer one still wins.
+        let blocked = StatusRecord(id: "", state: .blocked, kind: .permission, updatedAt: now.addingTimeInterval(102))
+        model.apply(snapshot: snapshot(["": done]), replaying: [
+            .statusChanged(sessionID: "s1", blockID: "b1", record: working),
+            .statusChanged(sessionID: "s1", blockID: "b1", record: blocked),
+        ])
+        #expect(model.agents().map(\.state) == [.blocked])
+    }
+
     @Test func aClosedTerminalStaysClosed() {
         var model = RexModel()
         let taken = snapshot(["": StatusRecord(id: "", state: .working, updatedAt: now)])

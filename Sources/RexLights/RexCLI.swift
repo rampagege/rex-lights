@@ -118,12 +118,15 @@ struct RexCLI: Sendable {
                     return
                 }
 
+                // Times the whole call, not the process: `rex` may have exited
+                // while a child it left behind still holds its output open.
                 let timedOut = Flag()
                 DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
-                    guard process.isRunning else { return }
+                    guard !finish.isDone else { return }
                     timedOut.set()
-                    process.terminate()
                     finish(.failure(RexCLIError.timedOut))
+                    guard process.isRunning else { return }
+                    process.terminate()
                     DispatchQueue.global().asyncAfter(deadline: .now() + 2) {
                         if process.isRunning { kill(process.processIdentifier, SIGKILL) }
                     }
@@ -254,6 +257,8 @@ private final class Once: @unchecked Sendable {
     private let body: @Sendable (Result<Data, Error>) -> Void
 
     init(_ body: @escaping @Sendable (Result<Data, Error>) -> Void) { self.body = body }
+
+    var isDone: Bool { lock.withLock { done } }
 
     func callAsFunction(_ result: Result<Data, Error>) {
         let first = lock.withLock { () -> Bool in

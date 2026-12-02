@@ -516,7 +516,7 @@ struct OverviewCard: View {
                 if allowAnswers, agent.state == .blocked {
                     AgentAnswerArea(agent: agent, screen: screen, feed: feed, compact: true, showsQuestion: true,
                                     activatesApp: false, layoutVersion: layoutVersion)
-                        .id(agent.id)
+                        .id(agent.answerIdentity)
                         .padding(10)
                         .frame(width: width, alignment: .leading)
                         .background(Color(white: 0.07).opacity(0.95))

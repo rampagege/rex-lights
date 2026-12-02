@@ -53,6 +53,13 @@ enum AgentText {
 
 // MARK: - Answering
 
+extension Agent {
+    /// An answer area's identity: the pane and the record it answers. The
+    /// light keeps its pane's id when another record leads it, but a draft
+    /// typed for one record mustn't go to another.
+    var answerIdentity: [String] { [id, recordID] }
+}
+
 /// The options of a prompt the agent is waiting on, or a reply field.
 /// Everything typed goes through `ScreenFeed`, which checks the screen first.
 struct AgentAnswerArea: View {
@@ -332,9 +339,10 @@ struct AgentPreviewCard: View {
 
             Group {
                 if monitor.settings.allowAnswers {
-                    // A fresh one per agent: no draft or "Sent" carried over.
+                    // A fresh one per agent: no draft or "Sent" carried over,
+                    // also when another record of the pane takes the lead.
                     AgentAnswerArea(agent: agent, screen: screen, feed: feed) { onJump(agent) }
-                        .id(agent.id)
+                        .id(agent.answerIdentity)
                 } else {
                     HStack {
                         LiveBadge()
