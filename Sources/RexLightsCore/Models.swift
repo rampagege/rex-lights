@@ -125,10 +125,12 @@ public enum RexEvent: Sendable, Equatable {
     case ignored
 }
 
-/// One light: a single status record in a single terminal.
+/// One light: a terminal and the status records it holds. `RexModel` makes
+/// one per record; `oneLightPerPane` folds a terminal's records into one.
 public struct Agent: Identifiable, Sendable, Equatable {
-    /// Unique across hosts: an agent on another machine carries its host.
-    public var id: String { (host.map { "\($0)/" } ?? "") + "\(blockID)#\(recordID)" }
+    /// The terminal, unique across hosts: an agent on another machine carries
+    /// its host. The same whichever record leads the light.
+    public var id: String { (host.map { "\($0)/" } ?? "") + blockID }
     /// The Rex host it runs on, as `rex hosts` labels it; nil for this Mac.
     public var host: String?
     public var sessionID: String
@@ -147,6 +149,14 @@ public struct Agent: Identifiable, Sendable, Equatable {
 
     /// The terminal's working directory, when its shell reports it.
     public var directory: String?
+
+    /// The terminal's other records, such as agents Claude Code runs in the
+    /// background. Empty for most terminals.
+    public var background: [BackgroundAgent] = []
+
+    /// The newest `updatedAt` among all the terminal's records: looking at
+    /// the light sees every one of them.
+    public var newestUpdate: Date?
 
     /// The session's name, with the host when it isn't this Mac.
     public var sessionName: String { host.map { "\(sessionLabel) · \($0)" } ?? sessionLabel }
@@ -199,5 +209,59 @@ public struct Agent: Identifiable, Sendable, Equatable {
         self.kind = kind
         self.progress = progress
         self.updatedAt = updatedAt
+        self.newestUpdate = updatedAt
+    }
+
+    /// One light per terminal. A terminal can hold several records: Claude
+    /// Code adds one for each agent it runs in the background, beside its
+    /// root record (id ""). The light takes its state from the most urgent
+    /// record (the root on a tie) and its name from the root; the others are
+    /// listed in `background`. Order is kept.
+    /// - Parameter records: one agent per record, as `RexModel.agents` gives.
+    public static func oneLightPerPane(_ records: [Agent], signal: (Agent) -> Signal) -> [Agent] {
+        var order: [String] = []
+        var panes: [String: [Agent]] = [:]
+        for record in records {
+            if panes[record.id] == nil { order.append(record.id) }
+            panes[record.id, default: []].append(record)
+        }
+        return order.compactMap { id in
+            guard let pane = panes[id], let first = pane.first else { return nil }
+            guard pane.count > 1 else { return first }
+            let signals = pane.map(signal)
+            // min(by:) keeps the first of equals: then the record order decides.
+            let lead = pane.indices.min { a, b in
+                if signals[a] != signals[b] { return signals[a] < signals[b] }
+                return pane[a].recordID.isEmpty && !pane[b].recordID.isEmpty
+            } ?? 0
+            let namer = pane.first { $0.recordID.isEmpty } ?? pane[lead]
+            var light = pane[lead]
+            light.title = namer.title
+            light.background = pane.indices
+                .filter { pane[$0].recordID != namer.recordID }
+                .map { BackgroundAgent(pane[$0], signal: signals[$0]) }
+            light.newestUpdate = pane.compactMap(\.updatedAt).max()
+            return light
+        }
+    }
+}
+
+/// Another record in a light's terminal, such as a background agent.
+public struct BackgroundAgent: Sendable, Equatable {
+    public var title: String
+    public var state: AgentState
+    public var kind: BlockedKind?
+    public var progress: Int?
+    public var updatedAt: Date?
+    /// What it would show as a light of its own.
+    public var signal: Signal
+
+    public init(_ record: Agent, signal: Signal) {
+        title = record.title
+        state = record.state
+        kind = record.kind
+        progress = record.progress
+        updatedAt = record.updatedAt
+        self.signal = signal
     }
 }

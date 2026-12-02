@@ -24,7 +24,7 @@ One light per agent, and its color is the agent's state:
 
 Each part can be turned off in Settings.
 
-- **Light bar**: one light per agent, with a divider between sessions. You can change its overall size (75–200%, text included), how long the lights are (they get shorter when there are many agents) and how thick.
+- **Light bar**: one light per agent, with a divider between sessions. Agents that Claude Code runs in the background share their pane's light, which takes the most urgent state among them; hovering lists them. You can change its overall size (75–200%, text included), how long the lights are (they get shorter when there are many agents) and how thick.
 - **Caption**: to the right of the lights it scrolls the most urgent agent's state, title and latest message. When anyone needs you, it cycles through just those.
 - **Menu bar icon** <img src="docs/media/menubar.png" width="84" alt="Menu bar icon: 1 needs you, 3 working, 1 just finished, 2 idle" align="absmiddle">: one capsule with a colored section per state and its count: needs you (amber), working (blue) and idle (grey). Failed (red) and just finished (green) appear when there are any. A red-rimmed "?" means Rex isn't connected.
 - **Desktop pet**: its mood follows the most urgent state: sleeping, working, hopping with a "!", failed, happy, offline. Click it to jump to the agent that needs you most. Built in are Rexy (the default), Orange Cat, Glimmer, Inko, Beep and Glowblob, and you can [make your own](#custom-pets).

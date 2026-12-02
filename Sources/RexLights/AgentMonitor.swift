@@ -258,13 +258,19 @@ final class AgentMonitor {
 
     func recompute(silently: Bool = false) {
         now = Date()
-        let newAgents = demoStart.map { DemoScript.agents(at: demoHold ?? now.timeIntervalSince($0), start: $0) }
+        let records = demoStart.map { DemoScript.agents(at: demoHold ?? now.timeIntervalSince($0), start: $0) }
             ?? links.flatMap { $0.model.agents(host: $0.host) }
         // A result that lands in the tab you're looking at is seen at once.
-        for agent in SeenRules.seen(agents: newAgents, visibleWindowID: visibleWindowID, rexIsFrontmost: rexIsFrontmost) {
-            acknowledged[agent.id] = agent.updatedAt ?? now
+        for record in SeenRules.seen(agents: records, visibleWindowID: visibleWindowID, rexIsFrontmost: rexIsFrontmost) {
+            markSeen(record.id, through: record.updatedAt ?? now)
         }
         let policy = self.policy
+        let now = self.now
+        let acknowledged = self.acknowledged
+        // A pane's background agents share its light (they share its screen).
+        let newAgents = Agent.oneLightPerPane(records) {
+            policy.signal(for: $0, now: now, acknowledgedAt: acknowledged[$0.id])
+        }
         var newSignals: [String: Signal] = [:]
         for agent in newAgents {
             newSignals[agent.id] = policy.signal(for: agent, now: now, acknowledgedAt: acknowledged[agent.id])
@@ -300,13 +306,20 @@ final class AgentMonitor {
     // MARK: Actions
 
     func acknowledge(_ agent: Agent, notifyChange: Bool = true) {
-        acknowledged[agent.id] = agent.updatedAt ?? now
+        markSeen(agent.id, through: agent.newestUpdate ?? now)
         if notifyChange { recompute() }
     }
 
     func acknowledgeAll() {
-        for agent in agents { acknowledged[agent.id] = agent.updatedAt ?? now }
+        for agent in agents { markSeen(agent.id, through: agent.newestUpdate ?? now) }
         recompute()
+    }
+
+    /// A pane's records count as seen up to `date`. Never moves back: one
+    /// pane's records are seen one by one.
+    private func markSeen(_ id: String, through date: Date) {
+        if let seen = acknowledged[id], seen >= date { return }
+        acknowledged[id] = date
     }
 
     /// Shows the agent's pane in Rex, on whichever host it runs.

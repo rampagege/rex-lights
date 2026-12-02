@@ -28,16 +28,24 @@ enum Palette {
     }
 
     static func label(for agent: Agent, signal: Signal) -> String {
-        switch agent.state {
+        label(state: agent.state, kind: agent.kind, progress: agent.progress, signal: signal)
+    }
+
+    static func label(for task: BackgroundAgent) -> String {
+        label(state: task.state, kind: task.kind, progress: task.progress, signal: task.signal)
+    }
+
+    static func label(state: AgentState, kind: BlockedKind?, progress: Int?, signal: Signal) -> String {
+        switch state {
         case .blocked:
-            switch agent.kind {
+            switch kind {
             case .permission?: return L("Needs approval", "等你确认")
             case .question?: return L("Has a question", "等你回答")
             case .auth?: return L("Needs login", "等你登录")
             case nil: return L("Needs you", "等你处理")
             }
         case .working:
-            if let progress = agent.progress { return L("Working \(progress)%", "工作中 \(progress)%") }
+            if let progress { return L("Working \(progress)%", "工作中 \(progress)%") }
             return L("Working", "工作中")
         case .done: return signal == .finished ? L("Just finished", "刚完成") : L("Done", "已完成")
         case .error: return signal == .failed ? L("Failed", "出错了") : L("Had an error", "出过错")

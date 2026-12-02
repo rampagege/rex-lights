@@ -318,6 +318,7 @@ struct AgentPreviewCard: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .padding(.leading, 17)
+                BackgroundAgentList(agents: agent.background)
             }
             .padding(.horizontal, 14)
             .padding(.top, 12)
@@ -346,6 +347,40 @@ struct AgentPreviewCard: View {
             .padding(.vertical, 10)
         }
         .frame(width: width)
+    }
+}
+
+/// "Background: code-review Sources · Working", one line for each agent
+/// running in the background of the pane, unless it's resting.
+struct BackgroundAgentList: View {
+    let agents: [BackgroundAgent]
+    var limit = 3
+
+    var body: some View {
+        let shown = agents.filter { $0.signal != .resting }
+        ForEach(Array(shown.prefix(limit).enumerated()), id: \.offset) { _, agent in
+            HStack(spacing: 5) {
+                StatusDot(signal: agent.signal, state: agent.state, size: 6)
+                HStack(spacing: 3) {
+                    Text(L("Background: \(agent.title)", "后台：\(agent.title)"))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .layoutPriority(-1)
+                    Text("· " + Palette.label(for: agent))
+                        .foregroundStyle(agent.signal == .working ? Color.secondary : Palette.color(agent.signal))
+                        .lineLimit(1)
+                }
+            }
+            .font(.caption)
+            .padding(.leading, 6)
+        }
+        if shown.count > limit {
+            Text(L("and \(shown.count - limit) more in the background", "后台还有 \(shown.count - limit) 个"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.leading, 17)
+        }
     }
 }
 
