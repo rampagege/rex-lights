@@ -104,7 +104,7 @@ public struct ChoicePrompt: Equatable, Sendable {
 
     /// A wrapped piece of an option's label: indented as far as the label.
     static func isContinuation(_ line: String, of option: OptionLine) -> Bool {
-        guard optionLine(line) == nil else { return false }
+        guard optionLine(line) == nil, !isRule(line.trimmingCharacters(in: .whitespaces)) else { return false }
         let leading = line.prefix(while: isBlank).count
         return leading < line.count && leading >= option.labelColumn - 1
     }
@@ -134,6 +134,10 @@ public struct ChoicePrompt: Equatable, Sendable {
                     current = [(i, option)]
                 }
             } else if let last = current.last, isContinuation(line, of: last.option) {
+                continue
+            } else if !current.isEmpty, isRule(line.trimmingCharacters(in: .whitespaces)) {
+                // Claude Code puts a question's last option ("Chat about
+                // this") under a rule: the list goes on if its numbering does.
                 continue
             } else if !current.isEmpty {
                 groups.append(current)
@@ -174,7 +178,8 @@ public struct ChoicePrompt: Equatable, Sendable {
         while j >= max(0, group[0].index - 3) {
             let text = slice[j].trimmingCharacters(in: .whitespaces)
             if !text.isEmpty, !isRule(text) {
-                question = text
+                // Claude Code draws a bar in front of a question.
+                question = text.hasPrefix("│ ") ? String(text.dropFirst(2)).trimmingCharacters(in: .whitespaces) : text
                 questionIndex = j
                 break
             }

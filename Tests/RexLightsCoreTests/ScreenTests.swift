@@ -303,6 +303,49 @@ struct ChoicePromptTests {
         #expect(prompt.question == "$ npm run docs:build")
     }
 
+    @Test func readsAQuestionWhoseLastOptionIsUnderARule() throws {
+        // Claude Code's questions: "Chat about this" sits under a rule.
+        let lines = """
+        ⏺ The fix is merged; one check is left.
+        ────────────────────────────────
+         ☐ Verify
+
+        │ How should we check the counts on staging?
+
+        ❯ 1. Run the sandbox scenario (Recommended)
+             Once on this machine, with the nightly test account.
+          2. Call the REST endpoint by hand
+             Make a list, add an item, read both counts back.
+          3. Skip for now
+             Wait for tonight's run.
+          4. Type something.
+        ────────────────────────────────
+          5. Chat about this
+
+        Enter to select · ↑/↓ to navigate · Esc to cancel
+        """.components(separatedBy: "\n")
+        let prompt = try #require(ChoicePrompt.detect(in: lines))
+        #expect(prompt.options.map(\.number) == [1, 2, 3, 4, 5])
+        #expect(prompt.options[3].label == "Type something.")
+        #expect(prompt.options[4].label == "Chat about this")
+        #expect(prompt.selected == 0)
+        #expect(prompt.moves(to: 4) == ["down", "down", "down", "down"])
+        #expect(prompt.question == "How should we check the counts on staging?")
+        #expect(prompt.context == ["☐ Verify"])
+    }
+
+    @Test func aRuleDoesNotJoinUnrelatedLists() {
+        // The numbering has to go on across the rule.
+        let lines = """
+        ❯ 1. Keep going
+          2. Stop
+        ────────
+          1. Something else
+          2. And more
+        """.components(separatedBy: "\n")
+        #expect(ChoicePrompt.detect(in: lines) == nil)
+    }
+
     @Test func ignoresNumberedListsWithoutACursor() {
         let lines = """
         ⏺ Here's the plan:
