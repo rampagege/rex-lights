@@ -43,6 +43,7 @@ final class AgentMonitor {
     @ObservationIgnored private var demoStart: Date?
     /// A demo frozen at this second of the script, if any.
     @ObservationIgnored private var demoHold: TimeInterval?
+    @ObservationIgnored private var refreshingHosts = false
 
     private var policy: SignalPolicy {
         SignalPolicy(freshDone: settings.finishedMinutes * 60, freshError: max(settings.finishedMinutes * 60, 2 * 60 * 60))
@@ -152,14 +153,14 @@ final class AgentMonitor {
     }
 
     private func connect() async {
-        let url = await Task.detached { RexCLI.locate() }.value
-        guard let url else {
+        var found = await Task.detached { RexCLI.locate() }.value
+        while found == nil {
             connection = .missingCLI
             notify()
             try? await Task.sleep(for: .seconds(15))
-            await connect()
-            return
+            found = await Task.detached { RexCLI.locate() }.value
         }
+        guard let url = found else { return }
         let cli = RexCLI(executable: url)
         self.cli = cli
         let local = HostLink(host: nil, cli: cli, monitor: self)
@@ -170,7 +171,10 @@ final class AgentMonitor {
 
     /// Connects to hosts added in Rex.app and lets go of removed ones.
     private func refreshHosts() async {
-        guard let cli else { return }
+        // Two runs at once would each start a link for a new host.
+        guard let cli, !refreshingHosts else { return }
+        refreshingHosts = true
+        defer { refreshingHosts = false }
         guard let data = try? await cli.run(["hosts", "--json"], timeout: 8),
               let labels = try? RexParser.parseHosts(data)
         else { return }
@@ -221,12 +225,14 @@ final class AgentMonitor {
         default:
             break
         }
-        if link.model.apply(event) {
+        if link.apply(event) {
             link.requestSnapshot(after: 0.4)
         }
         switch event {
         case .structural, .windowsChanged: break
-        default: recompute()
+        // Titles carry spinners that change several times a second but
+        // clean up to the same text: redraw only when a light changed.
+        default: recompute(onlyIfChanged: true)
         }
     }
 
@@ -256,8 +262,11 @@ final class AgentMonitor {
 
     // MARK: Changes
 
-    func recompute(silently: Bool = false) {
-        now = Date()
+    /// - Parameter onlyIfChanged: skip the redraw when every light and signal
+    ///   is as before (times shown as "3 min. ago" still move on with the
+    ///   30-second tick).
+    func recompute(silently: Bool = false, onlyIfChanged: Bool = false) {
+        let now = Date()
         let records = demoStart.map { DemoScript.agents(at: demoHold ?? now.timeIntervalSince($0), start: $0) }
             ?? links.flatMap { $0.model.agents(host: $0.host) }
         // A result that lands in the tab you're looking at is seen at once.
@@ -265,7 +274,6 @@ final class AgentMonitor {
             markSeen(record.id, through: record.updatedAt ?? now)
         }
         let policy = self.policy
-        let now = self.now
         let acknowledged = self.acknowledged
         // A pane's background agents share its light (they share its screen).
         let newAgents = Agent.oneLightPerPane(records) {
@@ -275,6 +283,8 @@ final class AgentMonitor {
         for agent in newAgents {
             newSignals[agent.id] = policy.signal(for: agent, now: now, acknowledgedAt: acknowledged[agent.id])
         }
+        if onlyIfChanged, newAgents == agents, newSignals == signals { return }
+        self.now = now
 
         if hasLoaded, !silently {
             let becameNeeded = newSignals.contains { id, s in s == .needsYou && signals[id] != .needsYou }
@@ -395,6 +405,10 @@ final class HostLink {
     private var snapshotTask: Task<Void, Never>?
     private var snapshotPending = false
     private var stopped = false
+    /// Events applied while a snapshot is being taken. The snapshot may
+    /// have read the server before they happened, so they're applied again
+    /// on top of it. Nil when no snapshot is in flight.
+    private var sinceSnapshot: [RexEvent]?
 
     init(host: String?, cli: RexCLI, monitor: AgentMonitor) {
         self.host = host
@@ -474,14 +488,23 @@ final class HostLink {
         }
     }
 
+    /// Applies an event to the model.
+    /// - Returns: `true` when a fresh snapshot should be fetched.
+    func apply(_ event: RexEvent) -> Bool {
+        if RexModel.changes(event) { sinceSnapshot?.append(event) }
+        return model.apply(event)
+    }
+
     private func takeSnapshot() async {
         // Another host may be a network away.
         let timeout: TimeInterval = host == nil ? 8 : 15
+        sinceSnapshot = []
+        defer { sinceSnapshot = nil }
         do {
             let data = try await cli.run(["do", "-", "--json"], stdin: Data(RexScripts.snapshot.utf8), timeout: timeout)
             let snapshot = try RexParser.parseSnapshot(data)
             guard !stopped else { return }
-            model.apply(snapshot: snapshot)
+            if model.apply(snapshot: snapshot, replaying: sinceSnapshot ?? []) { snapshotPending = true }
             connection = .connected
             let first = !loaded
             loaded = true
@@ -490,6 +513,9 @@ final class HostLink {
             guard !stopped else { return }
             model.clear()
             connection = .offline(error.localizedDescription)
+            // What it shows once back isn't news: no sounds for agents that
+            // were waiting all along.
+            loaded = false
             monitor?.linkUpdated(self, first: false)
         }
     }

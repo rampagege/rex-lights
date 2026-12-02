@@ -98,11 +98,9 @@ final class PetLibrary {
             showGlowblob()
             return
         case let .builtin(pet):
-            // Saved under another of its names (by the MCP server, say): keep the id.
-            guard name == pet.id else {
-                settings.petPack = pet.id
-                return
-            }
+            // Saved under another of its names (by the MCP server, say): keep
+            // the id, and load it now (at launch nobody is told of the change).
+            if name != pet.id { settings.petPack = pet.id }
             source = (builtinStore, pet.id, pet.displayName)
         case let .pack(folder):
             guard PetPackName.problem(folder) == nil else {

@@ -90,7 +90,7 @@ struct AgentAnswerArea: View {
     var body: some View {
         let prompt = self.prompt
         VStack(alignment: .leading, spacing: compact ? 6 : 8) {
-            if let screen, !screen.agentInFront {
+            if let screen, !screen.inFront(record: agent.recordID) {
                 hint(L("The agent isn't the program in front in this terminal, so nothing can be sent from here.",
                        "这个终端前台不是 agent 了，不能从这里发送。"))
             } else if let prompt {

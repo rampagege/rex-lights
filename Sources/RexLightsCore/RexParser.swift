@@ -158,10 +158,21 @@ public enum RexParser {
                 rows: entry["rows"] as? Int ?? 0,
                 partial: entry["partial"] as? Bool ?? false,
                 foregroundPID: entry["foreground_pid"] as? Int,
-                agentPIDs: (entry["owner_pids"] as? [Any])?.compactMap { $0 as? Int } ?? []
+                owners: owners(entry["owners"])
             )
         }
         return result
+    }
+
+    /// `[{ id, pid }]` as the screens script lists them; an empty list may
+    /// arrive as `{}`.
+    private static func owners(_ value: Any?) -> [String: Int] {
+        var owners: [String: Int] = [:]
+        for item in (value as? [Any]) ?? [] {
+            guard let item = item as? [String: Any], let pid = item["pid"] as? Int else { continue }
+            owners[item["id"] as? String ?? ""] = pid
+        }
+        return owners
     }
 
     // MARK: Records

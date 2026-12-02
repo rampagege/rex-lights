@@ -38,7 +38,7 @@ struct DemoScriptTests {
         let prompt = try #require(ChoicePrompt.detect(in: screen.texts))
         #expect(prompt.options.count == 3)
         #expect(prompt.selected == 0)
-        #expect(screen.agentInFront)
+        #expect(screen.inFront(record: waiting.recordID))
         // Nobody else is waiting, so no other screen shows a prompt.
         for agent in agents where agent.state != .blocked {
             #expect(ChoicePrompt.detect(in: DemoScript.screen(for: agent).texts) == nil)

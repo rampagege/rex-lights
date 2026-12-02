@@ -26,6 +26,16 @@ struct BuiltinPetTests {
         #expect(PetPackName.problem("橘猫（我的）") == nil)
     }
 
+    /// Pack folders sit on a case-insensitive disk.
+    @Test func reservedNamesIgnoreCase() {
+        #expect(PetPackName.problem("Builtin") != nil)
+        #expect(PetPackName.problem("BUILTIN") != nil)
+        #expect(PetPackName.problem("orange cat") != nil)
+        #expect(PetPackName.problem("_archive") != nil)
+        #expect(BuiltinPets.find("orange cat") == BuiltinPets.orangeCat)
+        #expect(PetPackName.isBuiltin("GlowBlob"))
+    }
+
     @Test func installWritesLoadablePacksAndIsStable() throws {
         let root = tempDir()
         let store = try BuiltinPets.install(at: root)

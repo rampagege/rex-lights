@@ -36,7 +36,7 @@ public enum BuiltinPets {
     }
 
     public static func find(_ name: String) -> BuiltinPet? {
-        all.first { $0.names.contains(name) }
+        all.first { $0.names.contains { $0.caseInsensitiveCompare(name) == .orderedSame } }
     }
 
     /// Names a pack in the pets folder can't take.

@@ -31,6 +31,28 @@ public struct RexModel: Sendable, Equatable {
         blocks = newBlocks
     }
 
+    /// Applies a snapshot, then the events that arrived while it was being
+    /// taken: it may have read a terminal before they happened, and without
+    /// them a record added meanwhile would vanish and a removed one return.
+    /// - Returns: `true` when an event still refers to something the
+    ///   snapshot lacks and another snapshot should be fetched.
+    @discardableResult
+    public mutating func apply(snapshot: RexSnapshot, replaying events: [RexEvent]) -> Bool {
+        apply(snapshot: snapshot)
+        var missing = false
+        for event in events where apply(event) { missing = true }
+        return missing
+    }
+
+    /// Whether an event changes the records, titles or terminals the model
+    /// holds (the ones worth replaying over a snapshot).
+    public static func changes(_ event: RexEvent) -> Bool {
+        switch event {
+        case .statusChanged, .statusRemoved, .titleChanged, .blockClosed: return true
+        case .structural, .windowsChanged, .activeWindowChanged, .blockShown, .ignored: return false
+        }
+    }
+
     public mutating func clear() {
         sessions = [:]
         windows = [:]

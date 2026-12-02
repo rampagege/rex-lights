@@ -30,17 +30,20 @@ final class OverviewController {
     }
 
     /// Registers the shortcut picked in Settings; says so in Settings when
-    /// another app already has it.
+    /// another app already has it. One that failed is tried again on the
+    /// next settings change: the other app may have let go of it.
     func applyHotKey() {
         let wanted = settings.overviewShortcut
         guard wanted != registered else { return }
         hotKey.unregister()
-        registered = wanted
+        registered = nil
         guard let key = wanted.key else {
+            registered = wanted
             settings.shortcutProblem = nil
             return
         }
         let status = hotKey.register(keyCode: key.code, modifiers: key.modifiers)
+        if status == noErr { registered = wanted }
         settings.shortcutProblem = status == noErr ? nil : L(
             "\(wanted.label) is taken by another app (error \(status)). Pick another one.",
             "\(wanted.label) 被别的 app 占用了（错误 \(status)），换一个吧。"
@@ -125,8 +128,11 @@ final class OverviewController {
 // MARK: - Keyboard
 
 extension OverviewController {
+    /// The picked card, if the filter shows it: keys act only on what's on
+    /// screen.
     private var selectedAgent: Agent? {
-        selection.agentID.flatMap { id in monitor.agents.first { $0.id == id } }
+        let shown = OverviewView.shown(monitor, order: order, filter: selection.filter)
+        return selection.agentID.flatMap { id in shown.first { $0.id == id } }
     }
 
     /// Arrows pick a card, Return jumps to it, 1–9 pick that option of its
@@ -297,7 +303,8 @@ struct OverviewView: View {
         }.joined(separator: ",")
     }
 
-    private var targets: Set<ScreenTarget> { Set(monitor.agents.map(\.screenTarget)) }
+    /// Only the cards on screen: the filter's hidden ones aren't read.
+    private var targets: Set<ScreenTarget> { Set(agents.map(\.screenTarget)) }
 
     /// The grid for `count` tiles on a screen of `size`, below the header.
     static func grid(count: Int, size: CGSize) -> OverviewGrid.Result {
@@ -368,6 +375,12 @@ struct OverviewView: View {
         .environment(\.colorScheme, .dark)
         .watchingScreens(feed, targets)
         .onChange(of: layoutKey) { layoutVersion += 1 }
+        // A picked agent whose state leaves the filter (or that closed) isn't
+        // swapped for another: 1–9 would then answer one nobody picked. The
+        // arrow keys pick again.
+        .onChange(of: agents.map(\.id)) { _, shown in
+            if let id = selection.agentID, !shown.contains(id) { selection.agentID = nil }
+        }
         .onExitCommand(perform: onClose)
     }
 

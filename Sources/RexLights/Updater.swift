@@ -44,6 +44,11 @@ final class Updater {
         return nil
     }
 
+    var isInstalling: Bool {
+        if case .installing = state { return true }
+        return false
+    }
+
     /// Checks a little after launch, then every few hours, while allowed.
     func start() {
         timer?.invalidate()
@@ -65,6 +70,12 @@ final class Updater {
     }
 
     func check() async {
+        // A check mid-install would offer the same update again, and a second
+        // install would work in the same folder as the first.
+        switch state {
+        case .checking, .installing: return
+        default: break
+        }
         state = .checking
         onChange?()
         do {
@@ -82,6 +93,7 @@ final class Updater {
 
     /// Downloads and checks the update, then quits so it can be put in place.
     func install(_ release: UpdateRelease) async {
+        guard !isInstalling else { return }
         state = .installing(release)
         onChange?()
         do {
@@ -170,8 +182,21 @@ final class Updater {
         guard current.pathExtension == "app" else {
             throw Failure(message: L("Not running from Rex Lights.app, so it can't replace itself.", "不是从 Rex Lights.app 运行的，没法替换自己。"))
         }
+        // Checked before quitting: once the app has quit, a failed move has
+        // nobody to tell. An app opened straight from Downloads runs from a
+        // read-only copy (App Translocation).
+        let fm = FileManager.default
+        guard !current.path.contains("/AppTranslocation/"),
+              fm.isWritableFile(atPath: current.deletingLastPathComponent().path),
+              fm.isWritableFile(atPath: current.path)
+        else {
+            throw Failure(message: L(
+                "Rex Lights can't replace itself where it is. Move it to Applications (or a folder you can write to), open it from there and try again.",
+                "Rex Lights 在当前位置没法替换自己。把它移到“应用程序”（或你有写权限的文件夹），从那里打开后再试。"
+            ))
+        }
         let previous = folder.appendingPathComponent("previous", isDirectory: true)
-        try FileManager.default.createDirectory(at: previous, withIntermediateDirectories: true)
+        try fm.createDirectory(at: previous, withIntermediateDirectories: true)
         func quote(_ url: URL) -> String { "'" + url.path.replacingOccurrences(of: "'", with: "'\\''") + "'" }
         let old = previous.appendingPathComponent("Rex Lights.app")
         let script = """
@@ -179,7 +204,7 @@ final class Updater {
         # Written by Rex Lights: swap in the update once the app has quit, then open it.
         while kill -0 \(ProcessInfo.processInfo.processIdentifier) 2>/dev/null; do sleep 0.2; done
         rm -rf \(quote(old))
-        mv \(quote(current)) \(quote(old)) || exit 1
+        if ! mv \(quote(current)) \(quote(old)); then open \(quote(current)); exit 1; fi
         if ! mv \(quote(newApp)) \(quote(current)); then mv \(quote(old)) \(quote(current)); open \(quote(current)); exit 1; fi
         open \(quote(current))
         """

@@ -17,7 +17,8 @@ final class ScreenFeed {
     @ObservationIgnored private let cliProvider: @MainActor (String?) -> RexCLI?
     @ObservationIgnored private var watchers: [UUID: Set<ScreenTarget>] = [:]
     @ObservationIgnored private var timer: Timer?
-    @ObservationIgnored private var inFlight = false
+    /// Hosts whose screens are being read: a slow host only holds up its own.
+    @ObservationIgnored private var inFlight: Set<String?> = []
     @ObservationIgnored private var forgetTask: Task<Void, Never>?
     /// When the screen shown for each block was read (the read's start), so
     /// a slow read never replaces a newer one.
@@ -87,26 +88,27 @@ final class ScreenFeed {
     }
 
     func refresh() async {
-        guard !inFlight else { return }
         let targets = watched
         guard !targets.isEmpty else { return }
         if let demoScreens {
-            store(Dictionary(uniqueKeysWithValues: targets.compactMap { t in demoScreens(t).map { (t.blockID, $0) } }), readAt: Date())
+            // One block can be watched under two targets (a stale session id).
+            let screens = targets.compactMap { t in demoScreens(t).map { (t.blockID, $0) } }
+            store(Dictionary(screens, uniquingKeysWith: { a, _ in a }), readAt: Date())
             return
         }
-        inFlight = true
-        defer { inFlight = false }
         // One `rex do` per host, all at once.
         let byHost = Dictionary(grouping: targets, by: \.host)
-        await withTaskGroup(of: (Date, [String: TerminalScreen]?).self) { group in
-            for (host, hostTargets) in byHost {
+        await withTaskGroup(of: (String?, Date, [String: TerminalScreen]?).self) { group in
+            for (host, hostTargets) in byHost where !inFlight.contains(host) {
                 guard let cli = cliProvider(host) else { continue }
+                inFlight.insert(host)
                 group.addTask {
                     let started = Date()
-                    return (started, try? await Self.read(hostTargets, cli: cli))
+                    return (host, started, try? await Self.read(hostTargets, cli: cli))
                 }
             }
-            for await (started, fresh) in group {
+            for await (host, started, fresh) in group {
+                inFlight.remove(host)
                 if let fresh { store(fresh, readAt: started) }
             }
         }
@@ -161,7 +163,7 @@ final class ScreenFeed {
         let target = agent.screenTarget
         guard let cli = cliProvider(target.host), target.isValid else { return .failed(L("rex not found", "找不到 rex")) }
         guard let screen = await readNow(target) else { return .failed(L("Couldn't read the screen", "读不到画面")) }
-        guard screen.agentInFront else { return .agentNotInFront }
+        guard screen.inFront(record: agent.recordID) else { return .agentNotInFront }
         guard let prompt = ChoicePrompt.detect(in: screen.texts),
               prompt.identity == seen.identity,
               seen.options.indices.contains(index)
@@ -176,7 +178,7 @@ final class ScreenFeed {
                 for _ in 0..<4 {
                     try? await Task.sleep(for: .milliseconds(120))
                     guard let after = await readNow(target), let now = ChoicePrompt.detect(in: after.texts) else { continue }
-                    if now.identity != seen.identity || !after.agentInFront { return .changed }
+                    if now.identity != seen.identity || !after.inFront(record: agent.recordID) { return .changed }
                     if now.selected == index { landed = true; break }
                 }
                 guard landed else { return .changed }
@@ -201,7 +203,7 @@ final class ScreenFeed {
         guard let before = await readNow(target), !before.lines.isEmpty else {
             return .failed(L("Couldn't read the screen", "读不到画面"))
         }
-        guard before.agentInFront else { return .agentNotInFront }
+        guard before.inFront(record: agent.recordID) else { return .agentNotInFront }
         guard ChoicePrompt.detect(in: before.texts) == nil else { return .changed }
         do {
             _ = try await cli.run(["send", "-s", target.sessionID, "-b", target.blockID, "--", line])
@@ -211,7 +213,7 @@ final class ScreenFeed {
             for _ in 0..<4 {
                 try? await Task.sleep(for: .milliseconds(150))
                 guard let after = await readNow(target) else { continue }
-                guard after.agentInFront, ChoicePrompt.detect(in: after.texts) == nil else { return .typedOnly }
+                guard after.inFront(record: agent.recordID), ChoicePrompt.detect(in: after.texts) == nil else { return .typedOnly }
                 if Self.shows(line, in: after) { typed = true; break }
             }
             guard typed else { return .typedOnly }

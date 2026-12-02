@@ -58,17 +58,20 @@ final class JumpController {
     }
 
     /// Registers the shortcut picked in Settings; says so in Settings when
-    /// another app already has it.
+    /// another app already has it. One that failed is tried again on the
+    /// next settings change: the other app may have let go of it.
     func apply() {
         let wanted = settings.jumpShortcut
         guard wanted != registered else { return }
         hotKey.unregister()
-        registered = wanted
+        registered = nil
         guard let key = wanted.key else {
+            registered = wanted
             settings.jumpShortcutProblem = nil
             return
         }
         let status = hotKey.register(keyCode: key.code, modifiers: key.modifiers)
+        if status == noErr { registered = wanted }
         settings.jumpShortcutProblem = status == noErr ? nil : L(
             "\(wanted.label) is taken by another app (error \(status)). Pick another one.",
             "\(wanted.label) 被别的 app 占用了（错误 \(status)），换一个吧。"

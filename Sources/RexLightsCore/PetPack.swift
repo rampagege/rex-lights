@@ -230,7 +230,13 @@ public enum PetPackName {
     public static var reserved: Set<String> { builtinAliases.union(BuiltinPets.reservedNames).union(["_Archive"]) }
 
     public static func isBuiltin(_ name: String) -> Bool {
-        name.isEmpty || builtinAliases.contains(name) || name.lowercased() == "builtin"
+        name.isEmpty || builtinAliases.contains { $0.caseInsensitiveCompare(name) == .orderedSame }
+    }
+
+    /// Pack folders live on a case-insensitive disk: "builtin" and
+    /// "Builtin" are the same name.
+    public static func isReserved(_ name: String) -> Bool {
+        reserved.contains { $0.caseInsensitiveCompare(name) == .orderedSame }
     }
 
     /// Returns why `name` can't be a pack folder name, or nil if it can.
@@ -241,7 +247,7 @@ public enum PetPackName {
         if name.count > 40 { return L("the name is longer than 40 characters", "名字最多 40 个字") }
         if name.hasPrefix(".") || name.hasPrefix("_") { return L("the name can't start with . or _", "名字不能以 . 或 _ 开头") }
         if name.contains("/") || name.contains("\\") || name.contains(":") { return L("the name can't contain / \\ :", "名字不能包含 / \\ :") }
-        if reserved.contains(name) { return L("\"\(name)\" is reserved", "\"\(name)\" 是保留名字") }
+        if isReserved(name) { return L("\"\(name)\" is reserved", "\"\(name)\" 是保留名字") }
         return nil
     }
 }

@@ -142,14 +142,21 @@ for lang in en zh; do
   still $((WX - 28)) $((WY - 28)) $((WW + 56)) $((WH + 56)) "$OUT/preview-$lang.webp"
 
   # The overview closes when it loses the keyboard (a click elsewhere), so
-  # check it covers the screen before taking the picture, and try again.
+  # check it covers the screen before taking the picture, and try again. If
+  # it never stays open, the old picture is kept: the screen would show
+  # whatever is behind it.
+  shown=no
   for attempt in 1 2 3; do
     demo -language "$language" -barVisible "$YES" -petVisible "$NO" -captionVisible "$NO" -hoverPreview "$NO" \
       --demo-hold 6 --demo-overview -barOrigin "\"{{$((SX + 40)), $((SY + 40))}, {300, 34}}\""
     read -r _ _ OW OH < <("$BACKDROP" windows "$SX" "$SW")
-    [ "$OW" -ge "$SW" ] && [ "$OH" -ge "$SH" ] && break
+    if [ "$OW" -ge "$SW" ] && [ "$OH" -ge "$SH" ]; then shown=yes; break; fi
     echo "the overview didn't stay open (try $attempt)" >&2
   done
+  if [ "$shown" != yes ]; then
+    echo "gave up on overview-$lang.webp; the old one is kept" >&2
+    exit 1
+  fi
   still "$SX" $((MAINH - SY - SH + 34)) "$SW" $((SH - 34)) "$OUT/overview-$lang.webp"
 done
 fi

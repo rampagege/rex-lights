@@ -85,19 +85,32 @@ struct TerminalHTMLTests {
         #expect(screens["block:1"]?.columns == 100)
         #expect(screens["block:2"] == nil)
         #expect(screens["block:3"]?.texts == ["kept"])
-        #expect(screens["block:1"]?.agentInFront == false)
+        #expect(screens["block:1"]?.inFront(record: "") == false)
     }
 
     @Test func knowsWhetherTheAgentIsInFront() throws {
         let json = #"""
-        [{"block_id":"b1","rows":2,"columns":80,"html":"x","foreground_pid":42,"owner_pids":[42]},
-         {"block_id":"b2","rows":2,"columns":80,"html":"x","foreground_pid":7,"owner_pids":[42]},
-         {"block_id":"b3","rows":2,"columns":80,"html":"x","owner_pids":{}}]
+        [{"block_id":"b1","rows":2,"columns":80,"html":"x","foreground_pid":42,"owners":[{"id":"","pid":42}]},
+         {"block_id":"b2","rows":2,"columns":80,"html":"x","foreground_pid":7,"owners":[{"id":"","pid":42}]},
+         {"block_id":"b3","rows":2,"columns":80,"html":"x","owners":{}}]
         """#
         let screens = try RexParser.parseScreens(Data(json.utf8))
-        #expect(screens["b1"]?.agentInFront == true)
-        #expect(screens["b2"]?.agentInFront == false)   // the agent exited; a shell is in front
-        #expect(screens["b3"]?.agentInFront == false)   // unknown counts as no
+        #expect(screens["b1"]?.inFront(record: "") == true)
+        #expect(screens["b2"]?.inFront(record: "") == false)   // the agent exited; a shell is in front
+        #expect(screens["b3"]?.inFront(record: "") == false)   // unknown counts as no
+    }
+
+    /// Two agents reported status in one terminal; only the one in front
+    /// gets keys, even though the other's prompt may look the same.
+    @Test func onlyTheRecordWhoseProcessIsInFrontGetsKeys() throws {
+        let json = #"""
+        [{"block_id":"b1","rows":2,"columns":80,"html":"x","foreground_pid":7,
+          "owners":[{"id":"","pid":42},{"id":"build","pid":7}]}]
+        """#
+        let screen = try #require(try RexParser.parseScreens(Data(json.utf8))["b1"])
+        #expect(screen.inFront(record: "build"))
+        #expect(!screen.inFront(record: ""))
+        #expect(!screen.inFront(record: "other"))
     }
 
     @Test func unknownSizeKeepsABoundedTail() {

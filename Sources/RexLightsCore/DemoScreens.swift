@@ -10,7 +10,7 @@ public extension DemoScript {
 
     static func screen(for agent: Agent) -> TerminalScreen {
         let lines = history(for: agent) + demoLines(for: agent)
-        return TerminalScreen(lines: lines, columns: 96, rows: lines.count, foregroundPID: demoPID, agentPIDs: [demoPID])
+        return TerminalScreen(lines: lines, columns: 96, rows: lines.count, foregroundPID: demoPID, owners: [agent.recordID: demoPID])
     }
 
     /// Earlier work, so a screen fills a preview the way a real one does.

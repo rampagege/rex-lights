@@ -94,12 +94,14 @@ struct MenuBuilder {
         menu.addItem(markAll)
         menu.addItem(ActionMenuItem(L("Reset Bar and Pet Positions", "灯条和宠物回到默认位置"), handler: resetPositions))
         menu.addItem(.separator())
-        menu.addItem(ActionMenuItem(L("Check for Updates…", "检查更新…")) { [updater, openSettings] in
+        let check = ActionMenuItem(L("Check for Updates…", "检查更新…")) { [updater, openSettings] in
             // Settings → General shows what the check finds.
             UserDefaults.standard.set(SettingsTab.general.rawValue, forKey: "settingsTab")
             openSettings()
             Task { await updater.check() }
-        })
+        }
+        check.isEnabled = !updater.isInstalling
+        menu.addItem(check)
         menu.addItem(ActionMenuItem(L("Settings…", "设置…"), key: ",", handler: openSettings))
         menu.addItem(ActionMenuItem(L("Quit Rex Lights", "退出 Rex Lights"), key: "q") { NSApp.terminate(nil) })
         return menu

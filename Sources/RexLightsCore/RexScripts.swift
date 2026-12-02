@@ -70,11 +70,13 @@ public enum RexScripts {
           local p = call(t, "process", nil)
           if p and p.foreground then entry.foreground_pid = p.foreground.pid end
           local st = call(t, "program_status", nil)
+          -- Which process reported each record: keys go to a record's agent
+          -- only while that process is the one in front.
           local owners = {}
           for _, r in ipairs((st and st.records) or {}) do
-            if r.owner and r.owner.pid then table.insert(owners, r.owner.pid) end
+            if r.owner and r.owner.pid then table.insert(owners, { id = r.id or "", pid = r.owner.pid }) end
           end
-          entry.owner_pids = owners
+          entry.owners = owners
           if f then
             if f.id and f.total and f.total > lim then
               local offset = f.total - lim
@@ -104,35 +106,48 @@ public enum RexScripts {
     /// `RexParser.parseSnapshot`.
     ///
     /// A script can only call methods in sessions it is attached to, so it
-    /// attaches to each one first.
+    /// attaches to each one first. A session or terminal that closes while
+    /// the script runs is left out instead of failing the whole snapshot.
     public static let snapshot = #"""
     local out = { sessions = {} }
+    local function call(method, args)
+      local ok, r = pcall(rex.call, method, args)
+      if ok then return r, true end
+      return nil, false
+    end
+    local function block(s, b, method)
+      return call("block.method", { session_id = s.session_id, block_id = b.block_id, method = method })
+    end
     local list = rex.call("session.list") or {}
     for _, s in ipairs(list.sessions or {}) do
-      local sess = { session_id = s.session_id, label = s.label, windows = {}, blocks = {} }
-      rex.call("session.attach", { session_id = s.session_id })
-      local view = rex.call("session.view", { session_id = s.session_id })
-      for wi, w in ipairs((view and view.windows) or {}) do
-        table.insert(sess.windows, { window_id = w.window_id, label = w.label, index = wi })
-      end
-      local blocks = rex.call("session.list_blocks", { session_id = s.session_id })
-      for _, b in ipairs((blocks and blocks.blocks) or {}) do
-        if b.creator_name == "com.superlogical.terminal" then
-          local st = rex.call("block.method", { session_id = s.session_id, block_id = b.block_id, method = "program_status" })
-          local ti = rex.call("block.method", { session_id = s.session_id, block_id = b.block_id, method = "title" })
-          local records = (st and st.records) or {}
-          -- Where an agent works names its project; only asked for terminals with agents.
-          local pw = next(records) and rex.call("block.method", { session_id = s.session_id, block_id = b.block_id, method = "pwd" }) or nil
-          table.insert(sess.blocks, {
-            block_id = b.block_id,
-            window_id = b.window_id,
-            title = ti and ti.title or nil,
-            records = records,
-            pwd = pw and pw.pwd or nil,
-          })
+      call("session.attach", { session_id = s.session_id })
+      local view, viewed = call("session.view", { session_id = s.session_id })
+      local blocks, listed = call("session.list_blocks", { session_id = s.session_id })
+      if viewed and listed then
+        local sess = { session_id = s.session_id, label = s.label, windows = {}, blocks = {} }
+        for wi, w in ipairs((view and view.windows) or {}) do
+          table.insert(sess.windows, { window_id = w.window_id, label = w.label, index = wi })
         end
+        for _, b in ipairs((blocks and blocks.blocks) or {}) do
+          if b.creator_name == "com.superlogical.terminal" then
+            local st, read = block(s, b, "program_status")
+            if read then
+              local ti = block(s, b, "title")
+              local records = (st and st.records) or {}
+              -- Where an agent works names its project; only asked for terminals with agents.
+              local pw = next(records) and block(s, b, "pwd") or nil
+              table.insert(sess.blocks, {
+                block_id = b.block_id,
+                window_id = b.window_id,
+                title = ti and ti.title or nil,
+                records = records,
+                pwd = pw and pw.pwd or nil,
+              })
+            end
+          end
+        end
+        table.insert(out.sessions, sess)
       end
-      table.insert(out.sessions, sess)
     end
     return out
     """#

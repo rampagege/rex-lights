@@ -207,7 +207,7 @@ final class AgentPopover: NSObject, NSPopoverDelegate {
     private var previewPrompt: (agent: Agent, prompt: ChoicePrompt)? {
         guard let feed, monitor.settings.allowAnswers, let id = content.previewAgentID,
               let agent = monitor.agents.first(where: { $0.id == id }), agent.state == .blocked,
-              let screen = feed.screens[agent.blockID], screen.agentInFront,
+              let screen = feed.screens[agent.blockID], screen.inFront(record: agent.recordID),
               let prompt = ChoicePrompt.detect(in: screen.texts)
         else { return nil }
         return (agent, prompt)

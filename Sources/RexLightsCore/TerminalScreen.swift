@@ -58,35 +58,37 @@ public struct TerminalScreen: Equatable, Sendable {
     /// The terminal's foreground process, and the processes that own its
     /// status records (the agents). Typing is only safe while they match.
     public var foregroundPID: Int?
-    public var agentPIDs: [Int]
+    /// The process that reported each status record, by record id.
+    public var owners: [String: Int]
 
     /// Lines kept when the terminal's size is unknown.
     public static let fallbackRows = 200
 
-    public init(lines: [TermLine], columns: Int, rows: Int, foregroundPID: Int? = nil, agentPIDs: [Int] = []) {
+    public init(lines: [TermLine], columns: Int, rows: Int, foregroundPID: Int? = nil, owners: [String: Int] = [:]) {
         self.lines = lines
         self.columns = columns
         self.rows = rows
         self.foregroundPID = foregroundPID
-        self.agentPIDs = agentPIDs
+        self.owners = owners
     }
 
     /// The screen from a `format` export of the screen and its scrollback:
     /// keeps only the last `rows` lines.
-    public init(html: String, columns: Int, rows: Int, partial: Bool = false, foregroundPID: Int? = nil, agentPIDs: [Int] = []) {
+    public init(html: String, columns: Int, rows: Int, partial: Bool = false, foregroundPID: Int? = nil, owners: [String: Int] = [:]) {
         let all = TerminalHTML.parse(html, partial: partial)
         let keep = rows > 0 ? rows : Self.fallbackRows
-        self.init(lines: Array(all.suffix(keep)), columns: columns, rows: rows, foregroundPID: foregroundPID, agentPIDs: agentPIDs)
+        self.init(lines: Array(all.suffix(keep)), columns: columns, rows: rows, foregroundPID: foregroundPID, owners: owners)
     }
 
     public var texts: [String] { lines.map(\.text) }
 
-    /// True when an agent that reports status is the program in front, so
-    /// keys go to it. False when it has exited and left a shell (or another
-    /// program) in front, or when that couldn't be read.
-    public var agentInFront: Bool {
+    /// True when the process that reported `recordID` is the program in
+    /// front, so keys go to it. False when it has exited and left a shell
+    /// (or another program, maybe another agent) in front, or when that
+    /// couldn't be read.
+    public func inFront(record recordID: String) -> Bool {
         guard let foregroundPID else { return false }
-        return agentPIDs.contains(foregroundPID)
+        return owners[recordID] == foregroundPID
     }
 }
 

@@ -614,6 +614,7 @@ if arguments.dropFirst().first == "screen-dump" {
                 exit(1)
             }
             print("rows \(screen.rows), columns \(screen.columns), lines \(screen.lines.count)")
+            print("foreground \(screen.foregroundPID.map(String.init) ?? "-"), owners \(screen.owners.sorted { $0.key < $1.key })")
             screen.texts.forEach { print($0) }
             if let prompt = ChoicePrompt.detect(in: screen.texts) {
                 print("PROMPT question=\(prompt.question ?? "-") selected=\(prompt.selected)")

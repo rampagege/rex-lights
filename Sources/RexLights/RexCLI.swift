@@ -61,6 +61,8 @@ struct RexCLI: Sendable {
     }
 
     /// Apps opened from Finder don't get the user's PATH, so ask a login shell.
+    /// Its profile may print a greeting first (the path is the last line) or
+    /// hang (given up on after 5 seconds).
     private static func locateWithLoginShell() -> URL? {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/zsh")
@@ -70,18 +72,33 @@ struct RexCLI: Sendable {
         process.standardError = FileHandle.nullDevice
         process.standardInput = FileHandle.nullDevice
         do { try process.run() } catch { return nil }
-        let data = out.fileHandleForReading.readDataToEndOfFile()
+        let box = DataBox()
+        let read = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            box.data = out.fileHandleForReading.readDataToEndOfFile()
+            read.signal()
+        }
+        guard read.wait(timeout: .now() + 5) == .success else {
+            process.terminate()
+            return nil
+        }
         process.waitUntilExit()
-        let path = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard process.terminationStatus == 0, FileManager.default.isExecutableFile(atPath: path) else { return nil }
+        let path = String(decoding: box.data, as: UTF8.self)
+            .split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .last { !$0.isEmpty } ?? ""
+        guard process.terminationStatus == 0, path.hasPrefix("/"), FileManager.default.isExecutableFile(atPath: path) else { return nil }
         return URL(fileURLWithPath: path)
     }
 
-    /// Runs `rex` to completion and returns its standard output.
+    /// Runs `rex` to completion and returns its standard output. Returns by
+    /// `timeout` either way: a `rex` that ignores SIGTERM gets SIGKILL, and
+    /// one whose output a child holds open is left to finish on its own.
     func run(_ args: [String], stdin: Data? = nil, timeout: TimeInterval = 10) async throws -> Data {
         let executable = self.executable
         let fullArgs = Self.globalArgs + serverArgs + args
         return try await withCheckedThrowingContinuation { continuation in
+            let finish = Once { continuation.resume(with: $0) }
             DispatchQueue.global(qos: .utility).async {
                 let process = Process()
                 process.executableURL = executable
@@ -97,15 +114,18 @@ struct RexCLI: Sendable {
                 do {
                     try process.run()
                 } catch {
-                    continuation.resume(throwing: error)
+                    finish(.failure(error))
                     return
                 }
 
                 let timedOut = Flag()
                 DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
-                    if process.isRunning {
-                        timedOut.set()
-                        process.terminate()
+                    guard process.isRunning else { return }
+                    timedOut.set()
+                    process.terminate()
+                    finish(.failure(RexCLIError.timedOut))
+                    DispatchQueue.global().asyncAfter(deadline: .now() + 2) {
+                        if process.isRunning { kill(process.processIdentifier, SIGKILL) }
                     }
                 }
 
@@ -127,14 +147,14 @@ struct RexCLI: Sendable {
                 group.wait()
 
                 if timedOut.isSet {
-                    continuation.resume(throwing: RexCLIError.timedOut)
+                    finish(.failure(RexCLIError.timedOut))
                 } else if process.terminationStatus != 0 {
-                    continuation.resume(throwing: RexCLIError.failed(
+                    finish(.failure(RexCLIError.failed(
                         status: process.terminationStatus,
                         stderr: String(decoding: errBox.data, as: UTF8.self)
-                    ))
+                    )))
                 } else {
-                    continuation.resume(returning: output)
+                    finish(.success(output))
                 }
             }
         }
@@ -225,4 +245,21 @@ private final class Flag: @unchecked Sendable {
 
 private final class DataBox: @unchecked Sendable {
     var data = Data()
+}
+
+/// Calls its body with the first result only.
+private final class Once: @unchecked Sendable {
+    private let lock = NSLock()
+    private var done = false
+    private let body: @Sendable (Result<Data, Error>) -> Void
+
+    init(_ body: @escaping @Sendable (Result<Data, Error>) -> Void) { self.body = body }
+
+    func callAsFunction(_ result: Result<Data, Error>) {
+        let first = lock.withLock { () -> Bool in
+            defer { done = true }
+            return !done
+        }
+        if first { body(result) }
+    }
 }
