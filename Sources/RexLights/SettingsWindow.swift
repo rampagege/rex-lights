@@ -109,6 +109,7 @@ struct SettingsView: View {
     /// sidebar and System Settings.
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 2) {
+            brand
             ForEach(SettingsTab.allCases) { item in
                 let selected = item == tab
                 Button {
@@ -142,6 +143,26 @@ struct SettingsView: View {
         .frame(width: Self.sidebarWidth)
         .frame(maxHeight: .infinity, alignment: .top)
         .background(SidebarMaterial().ignoresSafeArea())
+    }
+
+    /// The app's mark, name and version above the panes, lined up with the
+    /// rows' icons.
+    private var brand: some View {
+        HStack(spacing: 10) {
+            BrandMark(size: 32)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Rex Lights")
+                    .font(.system(size: 14, weight: .semibold))
+                Text(Updater.currentVersion)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.top, 2)
+        .padding(.bottom, 12)
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: General

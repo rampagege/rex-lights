@@ -38,6 +38,11 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/RexLights"
 # Debug symbols name the object files by their full paths.
 $RELEASE && strip -S -x "$APP/Contents/MacOS/RexLights"
+# The icon is drawn by the app's own code (BrandMark.swift), at build time.
+ICONS="$(mktemp -d)"
+"$BIN" app-icon "$ICONS/AppIcon.iconset"
+iconutil -c icns "$ICONS/AppIcon.iconset" -o "$APP/Contents/Resources/AppIcon.icns"
+rm -rf "$ICONS"
 # Text lives in code (L("English", "中文")); these folders only tell macOS
 # which languages exist, so per-app language in System Settings offers both.
 for lang in en zh-Hans; do
@@ -56,6 +61,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleLocalizations</key><array><string>en</string><string>zh-Hans</string></array>
   <key>CFBundleExecutable</key><string>RexLights</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>${VERSION}</string>
   <key>CFBundleVersion</key><string>1</string>

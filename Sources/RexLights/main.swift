@@ -543,6 +543,17 @@ if arguments.dropFirst().first == "pet-preview" {
         exit(1)
     }
 }
+if arguments.dropFirst().first == "app-icon", arguments.count == 3 {
+    // RexLights app-icon OUT.iconset: the app icon at every size, drawn by
+    // BrandMark. scripts/build-app.sh makes AppIcon.icns from it.
+    do {
+        try AppIconArt.writeIconset(to: URL(fileURLWithPath: arguments[2]))
+        exit(0)
+    } catch {
+        FileHandle.standardError.write(Data("\(error.localizedDescription)\n".utf8))
+        exit(1)
+    }
+}
 if arguments.dropFirst().first == "readme-icon", arguments.count == 3 {
     // RexLights readme-icon OUT.png: the menu bar icon as the demo shows it
     // while one agent needs you, drawn by the same code at 2× on a dark menu
