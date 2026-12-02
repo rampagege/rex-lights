@@ -180,7 +180,7 @@ extension OverviewController {
             return
         }
         Task {
-            if await feed.choose(index, of: prompt, agent: agent) != .sent { NSSound.beep() }
+            if await feed.choose(index, of: prompt, agent: agent, owner: screen.owners[agent.recordID]) != .sent { NSSound.beep() }
         }
     }
 }

@@ -35,21 +35,25 @@ public struct RexModel: Sendable, Equatable {
     /// taken: it may have read a terminal before they happened, and without
     /// them a record added meanwhile would vanish and a removed one return.
     /// It may also have read one after: an update older than the record the
-    /// snapshot holds is skipped.
+    /// snapshot holds is skipped, as `apply(_:)` skips any, and that holds
+    /// for the whole batch. A record removed and added again meanwhile has
+    /// lost the copy to compare with, so the snapshot's copy is kept apart
+    /// and wins over an older one at the end.
     /// - Returns: `true` when an event still refers to something the
     ///   snapshot lacks and another snapshot should be fetched.
     @discardableResult
     public mutating func apply(snapshot: RexSnapshot, replaying events: [RexEvent]) -> Bool {
         apply(snapshot: snapshot)
+        let read = blocks
         var missing = false
-        for event in events {
-            if case let .statusChanged(_, blockID, record) = event,
-               let held = blocks[blockID]?.records[record.id],
-               let heldAt = held.updatedAt, let eventAt = record.updatedAt,
-               heldAt > eventAt {
-                continue
+        for event in events where apply(event) { missing = true }
+        for (blockID, block) in read {
+            for (id, seen) in block.records {
+                guard let now = blocks[blockID]?.records[id],
+                      let nowAt = now.updatedAt, let seenAt = seen.updatedAt, seenAt > nowAt
+                else { continue }
+                blocks[blockID]?.records[id] = seen
             }
-            if apply(event) { missing = true }
         }
         return missing
     }
@@ -76,6 +80,12 @@ public struct RexModel: Sendable, Equatable {
     public mutating func apply(_ event: RexEvent) -> Bool {
         switch event {
         case let .statusChanged(sessionID, blockID, record):
+            // Older than the copy held: a snapshot read a newer one first,
+            // and this update arrived (or is replayed) after it.
+            if let held = blocks[blockID]?.records[record.id],
+               let heldAt = held.updatedAt, let at = record.updatedAt, heldAt > at {
+                return sessions[sessionID] == nil
+            }
             var needsSnapshot = false
             if blocks[blockID] == nil {
                 blocks[blockID] = BlockInfo(id: blockID, sessionID: sessionID)

@@ -93,12 +93,12 @@ struct RexCLI: Sendable {
 
     /// Runs `rex` to completion and returns its standard output. Returns by
     /// `timeout` either way: a `rex` that ignores SIGTERM gets SIGKILL, and
-    /// one whose output a child holds open is left to finish on its own.
+    /// its outputs are let go, even while a child it left holds them open.
     func run(_ args: [String], stdin: Data? = nil, timeout: TimeInterval = 10) async throws -> Data {
         let executable = self.executable
         let fullArgs = Self.globalArgs + serverArgs + args
         return try await withCheckedThrowingContinuation { continuation in
-            let finish = Once { continuation.resume(with: $0) }
+            let call = RexCall { continuation.resume(with: $0) }
             DispatchQueue.global(qos: .utility).async {
                 let process = Process()
                 process.executableURL = executable
@@ -110,55 +110,26 @@ struct RexCLI: Sendable {
                 process.standardError = err
                 let input = stdin.map { _ in Pipe() }
                 process.standardInput = input ?? FileHandle.nullDevice
+                process.terminationHandler = { call.exited($0.terminationStatus) }
 
                 do {
                     try process.run()
                 } catch {
-                    finish(.failure(error))
+                    call.finish(.failure(error))
                     return
                 }
+                call.read(out, isOutput: true)
+                call.read(err, isOutput: false)
 
-                // Times the whole call, not the process: `rex` may have exited
-                // while a child it left behind still holds its output open.
-                let timedOut = Flag()
                 DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
-                    guard !finish.isDone else { return }
-                    timedOut.set()
-                    finish(.failure(RexCLIError.timedOut))
-                    guard process.isRunning else { return }
+                    guard call.finish(.failure(RexCLIError.timedOut)), process.isRunning else { return }
                     process.terminate()
                     DispatchQueue.global().asyncAfter(deadline: .now() + 2) {
                         if process.isRunning { kill(process.processIdentifier, SIGKILL) }
                     }
                 }
 
-                if let stdin, let input {
-                    input.fileHandleForWriting.write(stdin)
-                    try? input.fileHandleForWriting.close()
-                }
-
-                // Drain stderr on another queue so a chatty stderr can't block stdout.
-                let errBox = DataBox()
-                let group = DispatchGroup()
-                group.enter()
-                DispatchQueue.global().async {
-                    errBox.data = err.fileHandleForReading.readDataToEndOfFile()
-                    group.leave()
-                }
-                let output = out.fileHandleForReading.readDataToEndOfFile()
-                process.waitUntilExit()
-                group.wait()
-
-                if timedOut.isSet {
-                    finish(.failure(RexCLIError.timedOut))
-                } else if process.terminationStatus != 0 {
-                    finish(.failure(RexCLIError.failed(
-                        status: process.terminationStatus,
-                        stderr: String(decoding: errBox.data, as: UTF8.self)
-                    )))
-                } else {
-                    finish(.success(output))
-                }
+                if let stdin, let input { call.write(stdin, to: input) }
             }
         }
     }
@@ -239,32 +210,116 @@ final class LineStreamProcess: @unchecked Sendable {
     }
 }
 
-private final class Flag: @unchecked Sendable {
-    private let lock = NSLock()
-    private var value = false
-    func set() { lock.withLock { value = true } }
-    var isSet: Bool { lock.withLock { value } }
-}
-
 private final class DataBox: @unchecked Sendable {
     var data = Data()
 }
 
-/// Calls its body with the first result only.
-private final class Once: @unchecked Sendable {
+/// One `rex` run. Writes its input and collects both outputs as they come,
+/// without a thread blocked on any of them, and answers once: when the
+/// process has exited and closed both outputs, or earlier with `finish`
+/// (the timeout). Answering lets all three pipes go, so a child still
+/// holding them keeps no descriptors or threads here.
+private final class RexCall: @unchecked Sendable {
     private let lock = NSLock()
+    private var output = Data()
+    private var errors = Data()
+    private var openOutputs = 2
+    private var status: Int32?
     private var done = false
-    private let body: @Sendable (Result<Data, Error>) -> Void
+    private var sources: [DispatchSourceRead] = []
+    private var writer: DispatchIO?
+    private let answer: @Sendable (Result<Data, Error>) -> Void
 
-    init(_ body: @escaping @Sendable (Result<Data, Error>) -> Void) { self.body = body }
+    init(_ answer: @escaping @Sendable (Result<Data, Error>) -> Void) { self.answer = answer }
 
-    var isDone: Bool { lock.withLock { done } }
-
-    func callAsFunction(_ result: Result<Data, Error>) {
-        let first = lock.withLock { () -> Bool in
-            defer { done = true }
-            return !done
+    /// Reads one of the process's outputs until it closes or the call ends.
+    func read(_ pipe: Pipe, isOutput: Bool) {
+        // A copy of the descriptor the source owns: closed once the source
+        // is cancelled, after any read in progress, never twice.
+        let fd = dup(pipe.fileHandleForReading.fileDescriptor)
+        try? pipe.fileHandleForReading.close()
+        guard fd >= 0 else { return closed() }
+        let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: .global(qos: .utility))
+        source.setEventHandler { [weak self, weak source] in
+            var buffer = [UInt8](repeating: 0, count: 65_536)
+            let count = Darwin.read(fd, &buffer, buffer.count)
+            if count > 0 {
+                self?.append(buffer[..<count], isOutput: isOutput)
+            } else if count == 0 || (errno != EAGAIN && errno != EINTR) {
+                source?.cancel()
+                self?.closed()
+            }
         }
-        if first { body(result) }
+        source.setCancelHandler { close(fd) }
+        let started = lock.withLock { () -> Bool in
+            guard !done else { return false }
+            sources.append(source)
+            return true
+        }
+        source.resume()
+        if !started { source.cancel() }
+    }
+
+    /// Writes `data` to the process's input, then closes it (end of input),
+    /// unless the call ends first.
+    func write(_ data: Data, to pipe: Pipe) {
+        let fd = dup(pipe.fileHandleForWriting.fileDescriptor)
+        try? pipe.fileHandleForWriting.close()
+        guard fd >= 0 else { return }
+        // A `rex` gone before reading it all is an error, not a SIGPIPE.
+        _ = fcntl(fd, F_SETNOSIGPIPE, 1)
+        let channel = DispatchIO(type: .stream, fileDescriptor: fd, queue: .global(qos: .utility)) { _ in close(fd) }
+        let started = lock.withLock { () -> Bool in
+            guard !done else { return false }
+            writer = channel
+            return true
+        }
+        guard started else { return channel.close(flags: .stop) }
+        let bytes = data.withUnsafeBytes { DispatchData(bytes: $0) }
+        channel.write(offset: 0, data: bytes, queue: .global(qos: .utility)) { finished, _, error in
+            if error != 0 { channel.close(flags: .stop) } else if finished { channel.close() }
+        }
+    }
+
+    func exited(_ status: Int32) {
+        lock.withLock { self.status = status }
+        answerIfComplete()
+    }
+
+    /// Answers with `result` unless the call has answered already, and
+    /// stops reading. Returns whether this was the answer.
+    @discardableResult
+    func finish(_ result: Result<Data, Error>) -> Bool {
+        let pipes = lock.withLock { () -> (sources: [DispatchSourceRead], writer: DispatchIO?)? in
+            guard !done else { return nil }
+            done = true
+            defer { sources = []; writer = nil }
+            return (sources, writer)
+        }
+        guard let pipes else { return false }
+        pipes.sources.forEach { $0.cancel() }
+        pipes.writer?.close(flags: .stop)
+        answer(result)
+        return true
+    }
+
+    private func append(_ bytes: ArraySlice<UInt8>, isOutput: Bool) {
+        lock.withLock {
+            if isOutput { output.append(contentsOf: bytes) } else { errors.append(contentsOf: bytes) }
+        }
+    }
+
+    private func closed() {
+        lock.withLock { openOutputs -= 1 }
+        answerIfComplete()
+    }
+
+    private func answerIfComplete() {
+        let result = lock.withLock { () -> Result<Data, Error>? in
+            guard !done, openOutputs == 0, let status else { return nil }
+            if status == 0 { return .success(output) }
+            return .failure(RexCLIError.failed(status: status, stderr: String(decoding: errors, as: UTF8.self)))
+        }
+        if let result { finish(result) }
     }
 }

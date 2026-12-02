@@ -62,6 +62,44 @@ struct SnapshotReplayTests {
         #expect(model.agents().map(\.state) == [.blocked])
     }
 
+    /// Removed, then added again with an older time, both before the
+    /// snapshot read the newer copy: the snapshot's copy stays. A removal
+    /// alone, or a newer copy, still counts.
+    @Test func aRemoveAndOlderAddDoNotUndoTheSnapshot() {
+        let done = StatusRecord(id: "build", state: .done, updatedAt: now.addingTimeInterval(101))
+        let working = StatusRecord(id: "build", state: .working, updatedAt: now.addingTimeInterval(100))
+        let removed = RexEvent.statusRemoved(sessionID: "s1", blockID: "b1", ids: ["build"])
+        let added = { RexEvent.statusChanged(sessionID: "s1", blockID: "b1", record: $0) }
+
+        var model = RexModel()
+        model.apply(snapshot: snapshot(["build": done]), replaying: [removed, added(working)])
+        #expect(model.agents().map(\.state) == [.done])
+
+        model.apply(snapshot: snapshot(["build": done]), replaying: [removed])
+        #expect(model.agents().isEmpty)
+
+        let blocked = StatusRecord(id: "build", state: .blocked, kind: .permission, updatedAt: now.addingTimeInterval(102))
+        model.apply(snapshot: snapshot(["build": done]), replaying: [removed, added(blocked)])
+        #expect(model.agents().map(\.state) == [.blocked])
+    }
+
+    /// The same older update arriving after the snapshot was applied, on
+    /// the live event path, mustn't take it back either.
+    @Test func aLateOlderUpdateDoesNotUndoTheSnapshot() {
+        let done = StatusRecord(id: "", state: .done, updatedAt: now.addingTimeInterval(101))
+        let working = StatusRecord(id: "", state: .working, updatedAt: now.addingTimeInterval(100))
+        var model = RexModel()
+        model.apply(snapshot: snapshot(["": done]))
+        let missing = model.apply(.statusChanged(sessionID: "s1", blockID: "b1", record: working))
+        #expect(!missing)
+        #expect(model.agents().map(\.state) == [.done])
+
+        // Equal times are taken as the newer word.
+        let blocked = StatusRecord(id: "", state: .blocked, kind: .permission, updatedAt: now.addingTimeInterval(101))
+        model.apply(.statusChanged(sessionID: "s1", blockID: "b1", record: blocked))
+        #expect(model.agents().map(\.state) == [.blocked])
+    }
+
     @Test func aClosedTerminalStaysClosed() {
         var model = RexModel()
         let taken = snapshot(["": StatusRecord(id: "", state: .working, updatedAt: now)])

@@ -204,13 +204,15 @@ final class AgentPopover: NSObject, NSPopoverDelegate {
     // MARK: Number keys
 
     /// The prompt on the previewed agent's screen, if answering is on.
-    private var previewPrompt: (agent: Agent, prompt: ChoicePrompt)? {
+    /// The waiting agent in the preview, its prompt, and the process that
+    /// shows it.
+    private var previewPrompt: (agent: Agent, prompt: ChoicePrompt, owner: Int?)? {
         guard let feed, monitor.settings.allowAnswers, let id = content.previewAgentID,
               let agent = monitor.agents.first(where: { $0.id == id }), agent.state == .blocked,
               let screen = feed.screens[agent.blockID], screen.inFront(record: agent.recordID),
               let prompt = ChoicePrompt.detect(in: screen.texts)
         else { return nil }
-        return (agent, prompt)
+        return (agent, prompt, screen.owners[agent.recordID])
     }
 
     private func updateDigits(inPopover: Bool) {
@@ -229,12 +231,12 @@ final class AgentPopover: NSObject, NSPopoverDelegate {
 
     /// Same checks as the buttons: the prompt must still be the one on screen.
     private func answer(_ index: Int) {
-        guard let feed, let (agent, prompt) = previewPrompt, prompt.options.indices.contains(index) else {
+        guard let feed, let (agent, prompt, owner) = previewPrompt, prompt.options.indices.contains(index) else {
             NSSound.beep()
             return
         }
         Task {
-            if await feed.choose(index, of: prompt, agent: agent) != .sent { NSSound.beep() }
+            if await feed.choose(index, of: prompt, agent: agent, owner: owner) != .sent { NSSound.beep() }
         }
     }
 

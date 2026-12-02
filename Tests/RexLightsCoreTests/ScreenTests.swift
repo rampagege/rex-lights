@@ -114,6 +114,52 @@ struct TerminalHTMLTests {
         #expect(screen.recordInFront == "build")
     }
 
+    /// One agent left the pane and another started in it, both reporting
+    /// the root record: an answer meant for the first doesn't go to the second.
+    @Test func anAnswerIsForTheProcessThatWasSeen() {
+        let seen = TerminalScreen(lines: [], columns: 80, rows: 2, foregroundPID: 41, owners: ["": 41])
+        let now = TerminalScreen(lines: [], columns: 80, rows: 2, foregroundPID: 42, owners: ["": 42])
+        let owner = seen.owners[""]
+        #expect(seen.inFront(record: "", owner: owner))
+        #expect(now.inFront(record: ""))
+        #expect(!now.inFront(record: "", owner: owner))
+        #expect(!now.inFront(record: "", owner: nil))
+    }
+
+    /// Typing checks the process in the same script, before any key.
+    @Test func inputChecksTheProcessBeforeTyping() throws {
+        let target = ScreenTarget(sessionID: "session:1", blockID: "block:1")
+        let script = try #require(RexScripts.input(.keys(["down", "enter"]), to: target, record: "build", owner: 42))
+        #expect(script.contains(#"local record, owner = "build", 42"#))
+        let check = try #require(script.range(of: "if front ~= owner then"))
+        let firstKey = try #require(script.range(of: #"key("arrow_down")"#))
+        #expect(check.upperBound < firstKey.lowerBound)
+        #expect(script.contains(#"key("enter")"#))
+
+        #expect(RexScripts.input(.keys(["tab"]), to: target, record: "", owner: 42) == nil)
+        #expect(RexScripts.input(.keys([]), to: target, record: "", owner: 42) == nil)
+        #expect(RexScripts.input(.text(""), to: target, record: "", owner: 42) == nil)
+        #expect(RexScripts.input(.text("x"), to: ScreenTarget(sessionID: "s\"", blockID: "b"), record: "", owner: 42) == nil)
+    }
+
+    /// Text and record ids go into the script as escaped strings, so nothing
+    /// in them can end the string or run as Lua.
+    @Test func inputTextIsEscaped() throws {
+        let text = #"he said "hi" \ 你好 ]] end"#
+        let script = try #require(RexScripts.input(.text(text), to: ScreenTarget(sessionID: "s", blockID: "b"), record: #"x"y"#, owner: 1))
+        #expect(script.contains(#"data = "he said \034hi\034 \092 \228\189\160\229\165\189 ]] end""#))
+        #expect(script.contains(#"local record, owner = "x\034y", 1"#))
+        #expect(RexScripts.lua("a\nb") == #""a\010b""#)
+    }
+
+    @Test func parsesInputResults() {
+        #expect(RexParser.parseInputResult(Data(#"{"result":"sent"}"#.utf8)) == .sent)
+        #expect(RexParser.parseInputResult(Data(#"{"result":"not_in_front"}"#.utf8)) == .notInFront)
+        #expect(RexParser.parseInputResult(Data(#"{"result":"changed"}"#.utf8)) == .changed)
+        #expect(RexParser.parseInputResult(Data(#"{"result":"odd"}"#.utf8)) == nil)
+        #expect(RexParser.parseInputResult(Data("[]".utf8)) == nil)
+    }
+
     /// Picking the record to answer when none is named: the root among the
     /// ones in front (Claude Code's background agents share its process),
     /// else the only one.

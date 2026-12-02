@@ -86,6 +86,12 @@ struct AgentAnswerArea: View {
     @State private var note: (text: String, color: Color)?
     @State private var noteTask: Task<Void, Never>?
     @FocusState private var replyFocused: Bool
+    /// The process a draft is written for: the one in front when typing
+    /// began. Another agent can take the pane over under the same record.
+    @State private var draftOwner: Int?
+
+    /// The process the person sees answering for this record.
+    private var owner: Int? { screen?.owners[agent.recordID] }
 
     /// Only a waiting agent gets option buttons: an agent that isn't
     /// waiting has nothing on screen that should be answered.
@@ -125,6 +131,16 @@ struct AgentAnswerArea: View {
             }
         }
         .disabled(busy)
+        .onChange(of: reply) { _, text in
+            if text.isEmpty { draftOwner = nil } else if draftOwner == nil { draftOwner = owner }
+        }
+        .onChange(of: owner) { _, now in
+            // A new process in front: the draft was meant for the one before.
+            guard let draftOwner, let now, now != draftOwner else { return }
+            reply = ""
+            flash(L("Another agent took over this terminal, so your draft was cleared.",
+                    "这个终端换了一个 agent，草稿已清空。"), Palette.color(.needsYou))
+        }
         .task(id: "\(prompt?.identity ?? "")#\(layoutVersion)") {
             armed = false
             try? await Task.sleep(for: .milliseconds(500))
@@ -204,7 +220,7 @@ struct AgentAnswerArea: View {
         guard armed, !busy else { return }
         busy = true
         Task {
-            let result = await feed.choose(index, of: prompt, agent: agent)
+            let result = await feed.choose(index, of: prompt, agent: agent, owner: owner)
             busy = false
             show(result)
         }
@@ -243,7 +259,7 @@ struct AgentAnswerArea: View {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         busy = true
         Task {
-            let result = await feed.reply(text, agent: agent)
+            let result = await feed.reply(text, agent: agent, owner: draftOwner ?? owner)
             busy = false
             if result == .sent { reply = "" }
             show(result)
@@ -264,6 +280,12 @@ struct AgentAnswerArea: View {
         case let .failed(message):
             note = (L("Couldn't send: \(message)", "发送失败：\(message)"), Palette.color(.failed))
         }
+        flash(nil)
+    }
+
+    /// Shows `text` (or the note already set) for a few seconds.
+    private func flash(_ text: String?, _ color: Color = .secondary) {
+        if let text { note = (text, color) }
         noteTask?.cancel()
         noteTask = Task {
             try? await Task.sleep(for: .seconds(4))

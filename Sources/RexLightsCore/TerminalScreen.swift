@@ -91,6 +91,13 @@ public struct TerminalScreen: Equatable, Sendable {
         return owners[recordID] == foregroundPID
     }
 
+    /// True when `recordID`'s process is in front and is `owner`, the one
+    /// the person saw: agents run one after another in a pane can report
+    /// under the same record.
+    public func inFront(record recordID: String, owner: Int?) -> Bool {
+        inFront(record: recordID) && owners[recordID] == owner
+    }
+
     /// The record whose process is in front: the root (id "") when it is
     /// one of them, else the only one. Nil when none is, or several are
     /// and none is the root.

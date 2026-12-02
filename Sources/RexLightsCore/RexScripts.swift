@@ -25,8 +25,77 @@ public struct ScreenTarget: Hashable, Sendable {
     }
 }
 
+/// What to type into a terminal: key presses, or text.
+public enum TerminalInput: Sendable, Equatable {
+    /// Keys by `rex send-key` name: enter, up, down.
+    case keys([String])
+    case text(String)
+}
+
 /// Lua scripts run with `rex do -`.
 public enum RexScripts {
+    /// The keys `input` can press, as Rex's key event names them.
+    static let keyCodes = ["enter": "enter", "up": "arrow_up", "down": "arrow_down"]
+
+    /// Types `input` into a terminal only if the process that reported
+    /// `record` is in front and is `owner`, the one the person answered.
+    /// Rex can't make a write depend on a process, so the check and the
+    /// write happen in one script, back to back on one connection, instead
+    /// of in two `rex` runs with time between them. Run with
+    /// `rex do - --json`; parse with `RexParser.parseInputResult`.
+    /// - Returns: nil for a target, key or text that can't go into a script.
+    public static func input(_ input: TerminalInput, to target: ScreenTarget, record: String, owner: Int) -> String? {
+        guard target.isValid else { return nil }
+        let send: String
+        switch input {
+        case let .keys(keys):
+            let codes = keys.compactMap { keyCodes[$0] }
+            guard !codes.isEmpty, codes.count == keys.count else { return nil }
+            send = codes.map { "key(\(lua($0)))" }.joined(separator: "\n")
+        case let .text(text):
+            guard !text.isEmpty else { return nil }
+            send = "m(\"write\", { data = \(lua(text)) })"
+        }
+        return """
+        local s, b = \(lua(target.sessionID)), \(lua(target.blockID))
+        local record, owner = \(lua(record)), \(owner)
+        pcall(rex.call, "session.attach", { session_id = s })
+        local function m(method, args)
+          return rex.call("block.method", { session_id = s, block_id = b, method = method, args = args })
+        end
+        local function key(name)
+          for _, action in ipairs({ "press", "release" }) do
+            rex.call("block.event", { session_id = s, block_id = b,
+              event = { type = "key", payload = { key = name, mods = "", action = action } } })
+          end
+        end
+        local p = m("process", nil)
+        local front = p and p.foreground and p.foreground.pid
+        local holder
+        for _, r in ipairs((m("program_status", nil) or {}).records or {}) do
+          if (r.id or "") == record and r.owner then holder = r.owner.pid end
+        end
+        if front == nil or holder ~= front then return { result = "not_in_front" } end
+        if front ~= owner then return { result = "changed" } end
+        \(send)
+        return { result = "sent" }
+        """
+    }
+
+    /// A Lua string literal holding exactly `text`: anything but plain
+    /// ASCII is written as decimal byte escapes.
+    static func lua(_ text: String) -> String {
+        var out = "\""
+        for byte in text.utf8 {
+            if (0x20...0x7E).contains(byte), byte != UInt8(ascii: "\""), byte != UInt8(ascii: "\\") {
+                out.append(Character(UnicodeScalar(byte)))
+            } else {
+                out += String(format: "\\%03d", byte)
+            }
+        }
+        return out + "\""
+    }
+
     /// Reads what each terminal shows, as HTML, in one process. Run with
     /// `rex do - --json`; parse with `RexParser.parseScreens`.
     ///

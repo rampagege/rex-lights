@@ -141,6 +141,24 @@ public enum RexParser {
         return RexSnapshot(sessions: sessions, windows: windows, blocks: blocks)
     }
 
+    // MARK: Input
+
+    /// What `RexScripts.input` did.
+    public enum InputResult: String, Sendable {
+        case sent
+        /// The record's process isn't the one in front; nothing was typed.
+        case notInFront = "not_in_front"
+        /// Another process than the one answered is in front; nothing was typed.
+        case changed
+    }
+
+    /// Parses the output of `RexScripts.input` run with `rex do - --json`.
+    public static func parseInputResult(_ data: Data) -> InputResult? {
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let result = obj["result"] as? String else { return nil }
+        return InputResult(rawValue: result)
+    }
+
     // MARK: Screens
 
     /// Parses the output of `RexScripts.screens` run with `rex do - --json`:
@@ -196,25 +214,23 @@ public enum RexParser {
         )
     }
 
-    /// Parses RFC 3339 timestamps such as `2026-11-30T22:33:55.308144+08:00`.
-    /// Rex sends microseconds, which ISO8601DateFormatter doesn't always accept.
+    /// Parses RFC 3339 timestamps such as `2026-11-30T22:33:55.308144+08:00`,
+    /// keeping all of the fraction: Rex sends microseconds, and two updates
+    /// within one millisecond are told apart by them (ISO8601DateFormatter
+    /// keeps milliseconds at most).
     public static func parseDate(_ string: String) -> Date? {
         let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = formatter.date(from: string) { return date }
         formatter.formatOptions = [.withInternetDateTime]
-        if let date = formatter.date(from: string) { return date }
-
-        // Trim the fraction to milliseconds and try again.
         guard
             let dot = string.firstIndex(of: "."),
-            let zone = string[dot...].firstIndex(where: { $0 == "+" || $0 == "-" || $0 == "Z" })
+            let zone = string[dot...].firstIndex(where: { "+-Zz".contains($0) })
+        else { return formatter.date(from: string) }
+        let digits = string[string.index(after: dot)..<zone]
+        guard !digits.isEmpty, digits.allSatisfy({ $0.isASCII && $0.isNumber }),
+              let fraction = Double("0." + digits),
+              let whole = formatter.date(from: String(string[..<dot]) + String(string[zone...]))
         else { return nil }
-        let fraction = string[string.index(after: dot)..<zone]
-        let millis = String(fraction.prefix(3)).padding(toLength: 3, withPad: "0", startingAt: 0)
-        let trimmed = String(string[..<dot]) + "." + millis + String(string[zone...])
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter.date(from: trimmed)
+        return whole.addingTimeInterval(fraction)
     }
 
     // MARK: Helpers

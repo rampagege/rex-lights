@@ -155,15 +155,27 @@ final class ScreenFeed {
         case failed(String)
     }
 
-    /// Picks option `index` of a prompt the person saw. The prompt is read
-    /// again first and must still be the same one, with the agent in front;
-    /// the cursor is moved with arrow keys, checked, and only then Enter is
-    /// pressed.
-    func choose(_ index: Int, of seen: ChoicePrompt, agent: Agent) async -> SendResult {
+    /// Whether keys may go to `agent` on `screen`: the process that reported
+    /// its record is in front, and it is `owner`, the one the person saw.
+    /// Agents run one after another in a pane can share a record, so the
+    /// record alone doesn't tell the one the answer was meant for.
+    private static func check(_ screen: TerminalScreen, _ agent: Agent, owner: Int?) -> SendResult? {
+        guard screen.inFront(record: agent.recordID) else { return .agentNotInFront }
+        guard screen.inFront(record: agent.recordID, owner: owner) else { return .changed }
+        return nil
+    }
+
+    /// Picks option `index` of a prompt the person saw, shown by process
+    /// `owner`. The prompt is read again first and must still be the same
+    /// one, with that process in front; the cursor is moved with arrow keys,
+    /// checked, and only then Enter is pressed. Every key goes through
+    /// `type`, which checks the process again as it types.
+    func choose(_ index: Int, of seen: ChoicePrompt, agent: Agent, owner: Int?) async -> SendResult {
         let target = agent.screenTarget
         guard let cli = cliProvider(target.host), target.isValid else { return .failed(L("rex not found", "找不到 rex")) }
         guard let screen = await readNow(target) else { return .failed(L("Couldn't read the screen", "读不到画面")) }
-        guard screen.inFront(record: agent.recordID) else { return .agentNotInFront }
+        if let refused = Self.check(screen, agent, owner: owner) { return refused }
+        guard let owner else { return .agentNotInFront }
         guard let prompt = ChoicePrompt.detect(in: screen.texts),
               prompt.identity == seen.identity,
               seen.options.indices.contains(index)
@@ -172,18 +184,19 @@ final class ScreenFeed {
         let moves = prompt.moves(to: index)
         do {
             if !moves.isEmpty {
-                try await key(moves, cli: cli, target: target)
+                if let refused = try await type(.keys(moves), agent: agent, owner: owner, cli: cli) { return refused }
                 // Let the program redraw, then make sure the cursor landed.
                 var landed = false
                 for _ in 0..<4 {
                     try? await Task.sleep(for: .milliseconds(120))
                     guard let after = await readNow(target), let now = ChoicePrompt.detect(in: after.texts) else { continue }
-                    if now.identity != seen.identity || !after.inFront(record: agent.recordID) { return .changed }
+                    if now.identity != seen.identity || Self.check(after, agent, owner: owner) != nil { return .changed }
                     if now.selected == index { landed = true; break }
                 }
                 guard landed else { return .changed }
             }
-            try await key(["enter"], cli: cli, target: target)
+            // Only cursor moves went out if this is refused.
+            if try await type(.keys(["enter"]), agent: agent, owner: owner, cli: cli) != nil { return .changed }
         } catch {
             return .failed(error.localizedDescription)
         }
@@ -191,11 +204,12 @@ final class ScreenFeed {
         return .sent
     }
 
-    /// Types a reply and presses Enter. Refused unless the screen can be
-    /// read, the agent is in front and no choice is on screen (typed text
-    /// would move or pick options there); Enter is only pressed once the
-    /// text shows up in the agent's input and still no choice has appeared.
-    func reply(_ text: String, agent: Agent) async -> SendResult {
+    /// Types a reply written for process `owner` and presses Enter. Refused
+    /// unless the screen can be read, that process is in front and no
+    /// choice is on screen (typed text would move or pick options there);
+    /// Enter is only pressed once the text shows up in the agent's input and
+    /// still no choice has appeared.
+    func reply(_ text: String, agent: Agent, owner: Int?) async -> SendResult {
         let line = Self.cleanReply(text)
         guard !line.isEmpty else { return .failed(L("Nothing to send", "没有要发送的内容")) }
         let target = agent.screenTarget
@@ -203,21 +217,22 @@ final class ScreenFeed {
         guard let before = await readNow(target), !before.lines.isEmpty else {
             return .failed(L("Couldn't read the screen", "读不到画面"))
         }
-        guard before.inFront(record: agent.recordID) else { return .agentNotInFront }
+        if let refused = Self.check(before, agent, owner: owner) { return refused }
+        guard let owner else { return .agentNotInFront }
         guard ChoicePrompt.detect(in: before.texts) == nil else { return .changed }
         do {
-            _ = try await cli.run(["send", "-s", target.sessionID, "-b", target.blockID, "--", line])
+            if let refused = try await type(.text(line), agent: agent, owner: owner, cli: cli) { return refused }
             // Agents treat a burst of typing like a paste; give them a moment
             // to show it, then check before submitting.
             var typed = false
             for _ in 0..<4 {
                 try? await Task.sleep(for: .milliseconds(150))
                 guard let after = await readNow(target) else { continue }
-                guard after.inFront(record: agent.recordID), ChoicePrompt.detect(in: after.texts) == nil else { return .typedOnly }
+                guard Self.check(after, agent, owner: owner) == nil, ChoicePrompt.detect(in: after.texts) == nil else { return .typedOnly }
                 if Self.shows(line, in: after) { typed = true; break }
             }
             guard typed else { return .typedOnly }
-            try await key(["enter"], cli: cli, target: target)
+            if try await type(.keys(["enter"]), agent: agent, owner: owner, cli: cli) != nil { return .typedOnly }
         } catch {
             return .failed(error.localizedDescription)
         }
@@ -249,8 +264,21 @@ final class ScreenFeed {
         return squash(screen.texts.suffix(12).joined()).contains(tail)
     }
 
-    private func key(_ keys: [String], cli: RexCLI, target: ScreenTarget) async throws {
-        _ = try await cli.run(["send-key", "-s", target.sessionID, "-b", target.blockID] + keys)
+    /// Types `input` for the agent if `owner` is still the process in front
+    /// for its record. Rex takes input for a pane, not a process, so the
+    /// check runs in the same script as the typing, right before it.
+    /// - Returns: nil once typed, else why nothing was.
+    private func type(_ input: TerminalInput, agent: Agent, owner: Int, cli: RexCLI) async throws -> SendResult? {
+        guard let script = RexScripts.input(input, to: agent.screenTarget, record: agent.recordID, owner: owner) else {
+            return .failed(L("Can't send that", "这个发不了"))
+        }
+        let output = try await cli.run(["do", "-", "--json"], stdin: Data(script.utf8))
+        switch RexParser.parseInputResult(output) {
+        case .sent: return nil
+        case .notInFront: return .agentNotInFront
+        case .changed: return .changed
+        case nil: return .failed(L("Rex answered something unexpected", "Rex 返回了看不懂的结果"))
+        }
     }
 
     /// Shows the result of an answer soon, without waiting for the timer.

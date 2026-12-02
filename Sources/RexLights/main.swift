@@ -665,9 +665,9 @@ if arguments.dropFirst().first == "answer" {
                 print("no prompt on screen")
                 exit(1)
             }
-            result = await feed.choose(n - 1, of: prompt, agent: agent)
+            result = await feed.choose(n - 1, of: prompt, agent: agent, owner: screen.owners[recordID])
         } else {
-            result = await feed.reply(rest[3], agent: agent)
+            result = await feed.reply(rest[3], agent: agent, owner: screen?.owners[recordID])
         }
         print("\(result)")
         exit(result == .sent ? 0 : 1)

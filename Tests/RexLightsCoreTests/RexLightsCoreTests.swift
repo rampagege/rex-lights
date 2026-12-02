@@ -85,6 +85,19 @@ struct EventParsingTests {
         #expect(RexParser.parseDate("2026-11-30T22:33:55.308144+08:00") != nil)
         #expect(RexParser.parseDate("2026-11-30T14:33:55Z") != nil)
         #expect(RexParser.parseDate("nonsense") == nil)
+        #expect(RexParser.parseDate("2026-11-30T14:33:55.Z") == nil)
+        #expect(RexParser.parseDate("2026-11-30T14:33:55.1x2Z") == nil)
+    }
+
+    /// Two updates within one millisecond keep their order.
+    @Test func keepsMicroseconds() throws {
+        let a = try #require(RexParser.parseDate("2026-11-30T22:33:55.308144+08:00"))
+        let b = try #require(RexParser.parseDate("2026-11-30T22:33:55.308944+08:00"))
+        #expect(a < b)
+        #expect(abs(b.timeIntervalSince(a) - 0.0008) < 0.000_01)
+        let whole = try #require(RexParser.parseDate("2026-11-30T14:33:55Z"))
+        #expect(abs(a.timeIntervalSince(whole) - 0.308144) < 0.000_01)
+        #expect(RexParser.parseDate("2026-11-30T14:33:55.5Z") == whole.addingTimeInterval(0.5))
     }
 
     @Test func cleansSpinnerGlyphsFromTitles() {
