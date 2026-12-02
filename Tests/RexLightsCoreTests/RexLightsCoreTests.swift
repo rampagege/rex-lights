@@ -431,21 +431,21 @@ struct LanguageTests {
 
 @Suite("Menu bar summary")
 struct MenuBarSummaryTests {
-    @Test func nonZeroStatesInUrgencyOrder() {
-        let counts: [Signal: Int] = [.resting: 4, .working: 3, .needsYou: 2, .failed: 0]
-        #expect(MenuBarSummary.segments(counts: counts, showIdle: true).map(\.signal) == [.needsYou, .working, .resting])
-        #expect(MenuBarSummary.segments(counts: counts, showIdle: true).map(\.count) == [2, 3, 4])
+    @Test func theMostUrgentStateGetsTheBadge() {
+        let all: [Signal: Int] = [.needsYou: 2, .failed: 1, .finished: 4, .working: 3, .resting: 5]
+        #expect(MenuBarSummary.icon(counts: all) == .init(lit: true, badge: .needsYou, count: 2))
+        #expect(MenuBarSummary.icon(counts: [.failed: 1, .finished: 2]) == .init(lit: true, badge: .failed, count: 1))
+        #expect(MenuBarSummary.icon(counts: [.finished: 2, .working: 1]) == .init(lit: true, badge: .finished, count: 2))
     }
 
-    @Test func rareStatesAppearOnlyWhenPresent() {
-        let counts: [Signal: Int] = [.finished: 1, .failed: 2, .working: 1]
-        #expect(MenuBarSummary.segments(counts: counts, showIdle: true).map(\.signal) == [.failed, .working, .finished])
+    @Test func workingLightsUpWithoutABadge() {
+        #expect(MenuBarSummary.icon(counts: [.working: 1, .resting: 11]) == .init(lit: true))
     }
 
-    @Test func idleFollowsTheShowIdleSetting() {
-        let counts: [Signal: Int] = [.resting: 5, .working: 1]
-        #expect(MenuBarSummary.segments(counts: counts, showIdle: false).map(\.signal) == [.working])
-        #expect(MenuBarSummary.segments(counts: [.resting: 5], showIdle: false).isEmpty)
+    @Test func idleIsDim() {
+        #expect(MenuBarSummary.icon(counts: [.resting: 11]) == .init(lit: false))
+        #expect(MenuBarSummary.icon(counts: [:]) == .init(lit: false))
+        #expect(MenuBarSummary.icon(counts: [.needsYou: 0, .resting: 1]) == .init(lit: false))
     }
 }
 

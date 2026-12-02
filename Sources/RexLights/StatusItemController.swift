@@ -182,9 +182,8 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         for signal in [Signal.needsYou, .failed, .working, .finished, .resting] {
             counts[signal] = monitor.count(signal)
         }
-        let segments = MenuBarSummary.segments(counts: counts, showIdle: monitor.settings.showResting)
         let update = availableUpdate()
-        item.button?.image = Self.icon(segments: segments, offline: offline, updateAvailable: update != nil)
+        item.button?.image = Self.icon(MenuBarSummary.icon(counts: counts), offline: offline, updateAvailable: update != nil)
         item.button?.toolTip = summary(offline: offline)
             + (update.map { L("\nRex Lights \($0) is available", "\nRex Lights \($0) 可以更新了") } ?? "")
     }
@@ -215,81 +214,81 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         }
     }
 
-    /// The menu bar icon is a count, not a list — the bar already shows each
-    /// agent: one capsule with a colored section per state and its number
-    /// (waiting, failed, running, just finished, idle), only for states that
-    /// have any.
-    /// Offline is a red-rimmed "?". A waiting update adds a small dot at the
-    /// top right, the usual "something new" mark, much smaller than a pill.
-    static func icon(segments: [MenuBarSummary.Segment], offline: Bool, updateAvailable: Bool = false) -> NSImage {
-        let font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .bold)
-        // One capsule split into a section per state. Whole points
-        // throughout: on a 1× display a half-point edge or divider blurs.
-        // A single digit makes a 14 × 14 circle.
-        let height: CGFloat = 14, textPad: CGFloat = 4
-        let items: [(text: String, signal: Signal?)] = offline
-            ? [("?", nil)]
-            : (segments.isEmpty ? [("0", .resting)] : segments.map { ("\($0.count)", $0.signal) })
-        let widths = items.map { item in
-            max(items.count == 1 ? height : 13, ceil((item.text as NSString).size(withAttributes: [.font: font]).width) + textPad * 2)
-        }
-        let capsuleWidth = widths.reduce(0, +)
-        let dot: CGFloat = 6, dotGap: CGFloat = 1
-        let size = NSSize(width: capsuleWidth + (updateAvailable ? dotGap + dot : 0), height: 16)
+    /// The menu bar icon, drawn like the icons around it: a small outlined
+    /// bar with three lights, in the menu bar's own text color. The lights
+    /// are lit while any agent works or waits and dim when all are idle.
+    /// Only the most urgent state that wants you gets color: a badge on the
+    /// bar's corner, with its count beside the bar (the bar itself already
+    /// shows each agent). Offline, the bar is dimmed and struck through. A
+    /// waiting update, with no other badge, is a badge in the text color.
+    static func icon(_ summary: MenuBarSummary.Icon, offline: Bool, updateAvailable: Bool = false) -> NSImage {
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .medium)
+        let bar = NSSize(width: 23, height: 12)
+        // Room above the bar for the badge, which sticks out of its corner.
+        let height: CGFloat = 18
+        let badge = offline ? nil : summary.badge
+        let number = badge != nil && summary.count > 0 ? "\(summary.count)" : nil
+        let numberWidth = number.map { ceil(($0 as NSString).size(withAttributes: [.font: font]).width) } ?? 0
+        let size = NSSize(width: bar.width + 2 + (number == nil ? 0 : 3 + numberWidth), height: height)
 
         // Colors resolve inside the handler, against the menu bar's appearance.
-        let image = NSImage(size: size, flipped: false) { _ in
-            let outer = NSRect(x: 0, y: (16 - height) / 2, width: capsuleWidth, height: height)
-            NSGraphicsContext.saveGraphicsState()
-            NSBezierPath(roundedRect: outer, xRadius: height / 2, yRadius: height / 2).addClip()
-            var x: CGFloat = 0
-            for (item, width) in zip(items, widths) {
-                let rect = NSRect(x: x, y: outer.minY, width: width, height: height)
-                let (fill, ink) = pillColors(item.signal)
-                fill.setFill()
-                rect.fill()
-                if x > 0 {
-                    // A thin darker line between sections.
-                    NSColor(white: 0, alpha: 0.28).setFill()
-                    NSRect(x: x, y: outer.minY, width: 1, height: height).fill()
-                }
-                let text = NSAttributedString(string: item.text, attributes: [.font: font, .foregroundColor: ink])
-                // Center the digits' cap height in the section.
-                let center = x > 0 ? rect.midX + 0.5 : rect.midX
-                text.draw(at: NSPoint(x: center - text.size().width / 2, y: rect.midY - font.capHeight / 2 + font.descender))
-                x += width
+        let image = NSImage(size: size, flipped: true) { _ in
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            let ink = NSColor.labelColor
+            let body = NSRect(x: 0, y: (height - bar.height) / 2, width: bar.width, height: bar.height)
+            // In a layer of its own, so cutting around the badge and the
+            // strike leaves the menu bar behind alone.
+            context.beginTransparencyLayer(auxiliaryInfo: nil)
+            let rim = body.insetBy(dx: 0.75, dy: 0.75)
+            let outline = NSBezierPath(roundedRect: rim, xRadius: rim.height / 2, yRadius: rim.height / 2)
+            outline.lineWidth = 1.5
+            (offline ? ink.withAlphaComponent(0.4) : ink).setStroke()
+            outline.stroke()
+            let light = NSSize(width: 5, height: 3), gap: CGFloat = 1.5
+            (summary.lit && !offline ? ink : ink.withAlphaComponent(0.3)).setFill()
+            var x = body.minX + (body.width - light.width * 3 - gap * 2) / 2
+            for _ in 0..<3 {
+                let rect = NSRect(x: x, y: body.midY - light.height / 2, width: light.width, height: light.height)
+                NSBezierPath(roundedRect: rect, xRadius: light.height / 2, yRadius: light.height / 2).fill()
+                x += light.width + gap
             }
-            NSGraphicsContext.restoreGraphicsState()
+            let dotColor = badge.map { Palette.nsColor($0) } ?? (updateAvailable && !offline ? ink : nil)
+            if let dotColor {
+                let dot = NSRect(x: bar.width - 6, y: 0, width: 8, height: 8)
+                context.setBlendMode(.clear)
+                NSBezierPath(ovalIn: dot.insetBy(dx: -1.5, dy: -1.5)).fill()
+                context.setBlendMode(.normal)
+                dotColor.setFill()
+                NSBezierPath(ovalIn: dot).fill()
+            }
             if offline {
-                let rim = NSBezierPath(roundedRect: outer.insetBy(dx: 0.6, dy: 0.6), xRadius: height / 2 - 0.6, yRadius: height / 2 - 0.6)
-                rim.lineWidth = 1.2
-                NSColor.systemRed.setStroke()
-                rim.stroke()
+                let from = NSPoint(x: 3, y: 1.5), to = NSPoint(x: bar.width - 3, y: height - 1.5)
+                let cut = NSBezierPath()
+                cut.move(to: from)
+                cut.line(to: to)
+                cut.lineWidth = 4.5
+                context.setBlendMode(.clear)
+                cut.stroke()
+                context.setBlendMode(.normal)
+                let strike = NSBezierPath()
+                strike.move(to: from)
+                strike.line(to: to)
+                strike.lineWidth = 1.5
+                strike.lineCapStyle = .round
+                ink.setStroke()
+                strike.stroke()
             }
-            if updateAvailable {
-                // The menu bar's own text color: reads on any menu bar, and
-                // isn't one of the state colors.
-                NSColor.labelColor.setFill()
-                NSBezierPath(ovalIn: NSRect(x: capsuleWidth + dotGap, y: 16 - dot - 1, width: dot, height: dot)).fill()
+            context.endTransparencyLayer()
+            if let number {
+                // The digits' cap height centered on the bar. Without
+                // .usesLineFragmentOrigin, the rect's origin is the baseline.
+                let baseline = (body.midY + font.capHeight / 2).rounded()
+                NSAttributedString(string: number, attributes: [.font: font, .foregroundColor: ink])
+                    .draw(with: NSRect(x: bar.width + 5, y: baseline, width: numberWidth + 2, height: 0), options: [])
             }
             return true
         }
         image.isTemplate = false
         return image
-    }
-
-    /// Fill and text color for a section; dark text on the light colors. All
-    /// fills are solid, so the capsule's edge reads the same on any menu bar.
-    private static func pillColors(_ signal: Signal?) -> (fill: NSColor, ink: NSColor) {
-        let dark = NSColor(white: 0.08, alpha: 0.9)
-        switch signal {
-        case .needsYou?: return (Palette.nsColor(.needsYou), dark)
-        // A deeper green than the bar's, so white digits read as well as on
-        // the blue (about 2.8:1 each).
-        case .finished?: return (NSColor(srgbRed: 0.13, green: 0.70, blue: 0.29, alpha: 1), .white)
-        case .working?: return (Palette.nsColor(.working), .white)
-        case .failed?: return (Palette.nsColor(.failed), .white)
-        case .resting?, nil: return (.systemGray, .white)
-        }
     }
 }

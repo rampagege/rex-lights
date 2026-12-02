@@ -15,26 +15,29 @@ public enum LEDSizing {
     }
 }
 
-/// The menu bar icon's counts: one colored segment per state that has any
-/// agents, most urgent first. Failed and just-finished only show up when
-/// present; idle can be left out (when the bar hides idle agents).
+/// What the menu bar icon shows. It stays as quiet as the icons around it:
+/// its lights are lit while any agent works or waits and dim when all are
+/// idle, and only the most urgent state that wants you (needs you, then
+/// failed, then just finished) gets a colored badge and a count.
 public enum MenuBarSummary {
-    public struct Segment: Equatable, Sendable {
-        public let signal: Signal
-        public let count: Int
+    public struct Icon: Equatable, Sendable {
+        public var lit: Bool
+        public var badge: Signal?
+        /// How many agents are in the badge's state; 0 without a badge.
+        public var count: Int
 
-        public init(signal: Signal, count: Int) {
-            self.signal = signal
+        public init(lit: Bool, badge: Signal? = nil, count: Int = 0) {
+            self.lit = lit
+            self.badge = badge
             self.count = count
         }
     }
 
-    public static func segments(counts: [Signal: Int], showIdle: Bool) -> [Segment] {
-        let order: [Signal] = [.needsYou, .failed, .working, .finished, .resting]
-        return order.compactMap { signal in
-            guard signal != .resting || showIdle, let n = counts[signal], n > 0 else { return nil }
-            return Segment(signal: signal, count: n)
+    public static func icon(counts: [Signal: Int]) -> Icon {
+        for signal in [Signal.needsYou, .failed, .finished] {
+            if let n = counts[signal], n > 0 { return Icon(lit: true, badge: signal, count: n) }
         }
+        return Icon(lit: (counts[.working] ?? 0) > 0)
     }
 }
 

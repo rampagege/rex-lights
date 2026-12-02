@@ -273,7 +273,7 @@ final class PreviewRenderer: NSObject, NSApplicationDelegate {
         }
         var counts: [Signal: Int] = [:]
         for row in rows { counts[row.signal, default: 0] += 1 }
-        let icon = StatusItemController.icon(segments: MenuBarSummary.segments(counts: counts, showIdle: true), offline: false)
+        let icon = StatusItemController.icon(MenuBarSummary.icon(counts: counts), offline: false)
         let sheet = NSImage(size: NSSize(width: width, height: height + 40), flipped: false) { _ in
             image.draw(in: NSRect(x: 0, y: 40, width: width, height: height))
             for (x, appearance, background) in [(8.0, NSAppearance.Name.darkAqua, NSColor(white: 0.15, alpha: 1)),
@@ -294,22 +294,19 @@ final class PreviewRenderer: NSObject, NSApplicationDelegate {
     /// menubar.png: the menu bar icon in each state, on a dark and a light
     /// menu bar, at 2×.
     private func renderMenuBarIcons() {
-        typealias Seg = MenuBarSummary.Segment
-        let cases: [(segments: [Seg], offline: Bool)] = [
-            ([], false),
-            ([Seg(signal: .resting, count: 6)], false),
-            ([Seg(signal: .working, count: 1), Seg(signal: .resting, count: 5)], false),
-            ([Seg(signal: .needsYou, count: 2), Seg(signal: .working, count: 3), Seg(signal: .resting, count: 4)], false),
-            ([Seg(signal: .needsYou, count: 1), Seg(signal: .failed, count: 1), Seg(signal: .working, count: 2),
-              Seg(signal: .finished, count: 1), Seg(signal: .resting, count: 12)], false),
-            ([Seg(signal: .working, count: 3)], false),
-            ([], true),
-            ([Seg(signal: .working, count: 1), Seg(signal: .resting, count: 5)], false),
+        typealias Icon = MenuBarSummary.Icon
+        let cases: [(icon: Icon, offline: Bool, update: Bool)] = [
+            (Icon(lit: false), false, false),
+            (Icon(lit: true), false, false),
+            (Icon(lit: true, badge: .needsYou, count: 2), false, false),
+            (Icon(lit: true, badge: .needsYou, count: 12), false, false),
+            (Icon(lit: true, badge: .failed, count: 1), false, false),
+            (Icon(lit: true, badge: .finished, count: 3), false, false),
+            (Icon(lit: true), true, false),
+            (Icon(lit: true), false, true),
+            (Icon(lit: true, badge: .needsYou, count: 1), false, true),
         ]
-        // The last one with a waiting update.
-        let icons = cases.enumerated().map { i, c in
-            StatusItemController.icon(segments: c.segments, offline: c.offline, updateAvailable: i == cases.count - 1)
-        }
+        let icons = cases.map { StatusItemController.icon($0.icon, offline: $0.offline, updateAvailable: $0.update) }
         let rowHeight: CGFloat = 40, columnWidth: CGFloat = 200
         let size = NSSize(width: columnWidth * 2, height: rowHeight * CGFloat(icons.count))
         let sheet = NSImage(size: size, flipped: true) { _ in
@@ -344,7 +341,7 @@ final class PreviewRenderer: NSObject, NSApplicationDelegate {
         NSRect(x: 0, y: 0, width: widest, height: 20 * icons.count).fill()
         NSAppearance(named: .darkAqua)?.performAsCurrentDrawingAppearance {
             for (row, icon) in icons.enumerated() {
-                icon.draw(in: NSRect(x: 2, y: 20 * (icons.count - 1 - row) + 2, width: Int(icon.size.width), height: 16))
+                icon.draw(in: NSRect(x: 2, y: 20 * (icons.count - 1 - row) + 1, width: Int(icon.size.width), height: Int(icon.size.height)))
             }
         }
         NSGraphicsContext.restoreGraphicsState()
@@ -563,7 +560,7 @@ if arguments.dropFirst().first == "readme-icon", arguments.count == 3 {
     for agent in DemoScript.agents(at: 6, start: now) {
         counts[SignalPolicy().signal(for: agent, now: now, acknowledgedAt: nil), default: 0] += 1
     }
-    let icon = StatusItemController.icon(segments: MenuBarSummary.segments(counts: counts, showIdle: true), offline: false)
+    let icon = StatusItemController.icon(MenuBarSummary.icon(counts: counts), offline: false)
     let size = NSSize(width: ceil(icon.size.width) + 24, height: 24)
     let pixels = NSBitmapImageRep(
         bitmapDataPlanes: nil, pixelsWide: Int(size.width) * 2, pixelsHigh: Int(size.height) * 2, bitsPerSample: 8,
