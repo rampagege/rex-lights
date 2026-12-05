@@ -303,6 +303,56 @@ struct ChoicePromptTests {
         #expect(prompt.question == "$ npm run docs:build")
     }
 
+    @Test func readsAntigravityApproval() throws {
+        var lines = """
+        ○ Thought for 13.5s (Massive test suite execution succeeded)
+        ● Edited 1 file (server-pr-body.md)
+        ● Ran 2 commands (cd /Users/me/work ×2) (ctrl+o to expand)
+
+        Command
+        ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄
+        Reason: Creating a non-draft GitHub pull request publishes the PR.
+        Requesting permission for:
+          gh pr create --base dev --head feat/x
+
+        Run this command?
+        > 1. Yes, run command
+          2. No, cancel
+
+          ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command
+          esc to cancel
+        """.components(separatedBy: "\n")
+        let first = try #require(ChoicePrompt.detect(in: lines))
+        #expect(first.question == "Run this command?")
+        #expect(first.options.map(\.number) == [1, 2])
+        #expect(first.options[0].label == "Yes, run command")
+        #expect(first.options[1].label == "No, cancel")
+        #expect(first.selected == 0)
+        #expect(first.context == [
+            "Reason: Creating a non-draft GitHub pull request publishes the PR.",
+            "Requesting permission for:",
+            "gh pr create --base dev --head feat/x",
+        ])
+
+        // Moving the ">" cursor to option 2 keeps the same prompt identity.
+        lines[11] = "  1. Yes, run command"
+        lines[12] = "> 2. No, cancel"
+        let second = try #require(ChoicePrompt.detect(in: lines))
+        #expect(second.selected == 1)
+        #expect(second.identity == first.identity)
+        #expect(first.moves(to: 1) == ["down"])
+    }
+
+    @Test func ignoresAsciiGreaterThanListWithoutPromptHint() {
+        let lines = """
+        > 1. Rename the handler
+          2. Delete the old migrations
+
+        Please log in to continue.
+        """.components(separatedBy: "\n")
+        #expect(ChoicePrompt.detect(in: lines) == nil)
+    }
+
     @Test func readsAQuestionWhoseLastOptionIsUnderARule() throws {
         // Claude Code's questions: "Chat about this" sits under a rule.
         let lines = """

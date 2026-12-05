@@ -1,15 +1,15 @@
 import Foundation
 
 /// A numbered choice an agent is waiting on, read off the bottom of its
-/// screen. Claude Code's permission and question prompts and Codex's approval
-/// prompt all look like this:
+/// screen. Claude Code's permission and question prompts, Codex's approval
+/// prompt and Antigravity's command prompt all look like this:
 ///
 ///     Do you want to proceed?
 ///     ❯ 1. Yes
 ///       2. Yes, and don't ask again for npm test commands
 ///       3. No, and tell Claude what to do differently (esc)
 ///
-/// Only a list with a cursor (❯ or ›) on one of its items counts, so plain
+/// Only a list with a cursor (❯, › or >) on one of its items counts, so plain
 /// numbered lists in an agent's answer are never mistaken for a prompt, and
 /// a list with the agent's input box under it is history, not a prompt.
 public struct ChoicePrompt: Equatable, Sendable {
@@ -56,20 +56,38 @@ public struct ChoicePrompt: Equatable, Sendable {
 
     // MARK: Detection
 
-    /// Claude Code's and Codex's cursors. Not ">", which Claude Code puts
-    /// in front of your own messages in the transcript.
-    static let cursors: Set<Character> = ["❯", "›"]
+    /// Claude Code's ("❯"), Codex's ("›") and Antigravity's (">") cursors.
+    /// ">" also prefixes your own messages in Claude Code's transcript, so a
+    /// ">" cursor on option 1 requires a prompt footer (navigation/cancel
+    /// hint) below the list.
+    static let cursors: Set<Character> = ["❯", "›", ">"]
 
     /// Lines that start with these belong to the transcript, not the prompt.
-    static let transcriptMarks: Set<Character> = ["⏺", "•", "✻", "✶", "✳", "✢", "✽", "·", "⎿", "└"]
+    static let transcriptMarks: Set<Character> = ["⏺", "•", "●", "○", "✻", "✶", "✳", "✢", "✽", "·", "⎿", "└"]
 
     static func isRule(_ text: String) -> Bool {
-        !text.isEmpty && text.allSatisfy { "─━-═╌┄╭╮╰╯│ ".contains($0) }
+        !text.isEmpty && text.allSatisfy { "─━-═╌╍┄┅┈┉╭╮╰╯│ ".contains($0) }
+    }
+
+    /// Footer hints shown under a live choice prompt ("↑/↓ Navigate",
+    /// "esc to cancel", "Press enter to confirm"). Used to tell a ">"
+    /// prompt apart from a user's own numbered message in a transcript.
+    static func hasPromptHint(_ below: [String]) -> Bool {
+        below.contains { line in
+            let lower = line.lowercased()
+            return lower.contains("↑/↓")
+                || lower.contains("navigate")
+                || lower.contains("esc to ")
+                || lower.contains("or esc")
+                || lower.contains("enter to ")
+                || lower.contains("press enter")
+        }
     }
 
     struct OptionLine: Equatable {
         var indent: Int
-        var cursor: Bool
+        var cursorChar: Character?
+        var cursor: Bool { cursorChar != nil }
         var number: Int
         var label: String
         /// Column where the label starts; wrapped lines line up with it.
@@ -78,15 +96,15 @@ public struct ChoicePrompt: Equatable, Sendable {
 
     private static func isBlank(_ c: Character) -> Bool { c == " " || c == "\u{00A0}" }
 
-    /// Parses "  ❯ 2. Label" and "  2) Label".
+    /// Parses "  ❯ 2. Label", "  > 1. Label" and "  2) Label".
     static func optionLine(_ line: String) -> OptionLine? {
         let chars = Array(line)
         var i = 0
         while i < chars.count, isBlank(chars[i]) { i += 1 }
         let indent = i
-        var cursor = false
+        var cursorChar: Character?
         if i < chars.count, cursors.contains(chars[i]) {
-            cursor = true
+            cursorChar = chars[i]
             i += 1
             while i < chars.count, isBlank(chars[i]) { i += 1 }
         }
@@ -99,7 +117,7 @@ public struct ChoicePrompt: Equatable, Sendable {
         while i < chars.count, isBlank(chars[i]) { i += 1 }
         let label = String(chars[i...]).trimmingCharacters(in: .whitespaces)
         guard !label.isEmpty else { return nil }
-        return OptionLine(indent: indent, cursor: cursor, number: number, label: label, labelColumn: i)
+        return OptionLine(indent: indent, cursorChar: cursorChar, number: number, label: label, labelColumn: i)
     }
 
     /// A wrapped piece of an option's label: indented as far as the label.
@@ -165,11 +183,18 @@ public struct ChoicePrompt: Equatable, Sendable {
         }
 
         // Only a prompt at the bottom of the screen is live. While one is
-        // up, agents hide their input box; a cursor line below means the
-        // list is old output.
+        // up, agents hide their input box; a cursor or transcript line below
+        // means the list is old output.
         let below = slice[end...].map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         guard below.count <= maxLinesBelow else { return nil }
-        guard !below.contains(where: { line in line.first.map(cursors.contains) ?? false }) else { return nil }
+        guard !below.contains(where: { line in
+            line.first.map { cursors.contains($0) || transcriptMarks.contains($0) } ?? false
+        }) else { return nil }
+
+        let selected = group.firstIndex { $0.option.cursor } ?? 0
+        if group[selected].option.cursorChar == ">", selected == 0, !hasPromptHint(below) {
+            return nil
+        }
 
         // The question: the nearest non-empty line above, if it's close.
         var question: String?
@@ -197,7 +222,6 @@ public struct ChoicePrompt: Equatable, Sendable {
             k -= 1
         }
 
-        let selected = group.firstIndex { $0.option.cursor } ?? 0
         return ChoicePrompt(question: question, options: options, selected: selected, context: context)
     }
 }

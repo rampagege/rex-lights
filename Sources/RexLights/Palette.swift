@@ -57,6 +57,7 @@ enum Palette {
         switch app {
         case "claude-code"?: return "Claude Code"
         case "codex"?: return "Codex"
+        case "antigravity"?: return "Antigravity"
         case let other?: return other
         case nil: return nil
         }
