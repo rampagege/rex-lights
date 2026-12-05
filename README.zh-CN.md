@@ -55,6 +55,7 @@
 从 [Releases](https://github.com/rampagege/rex-lights/releases) 下载 `RexLights-<版本>.zip`，解压后把 `Rex Lights.app` 拖进「应用程序」。
 app 用的是自签名证书（没有 Apple 公证），第一次打开会被拦下：点「完成」，到 **系统设置 → 隐私与安全性**，往下拉点「仍要打开」，输密码确认；之后就不再问。（macOS 15 起「右键 → 打开」已经绕不过去了。）
 也可以在终端里去掉隔离标记再打开：`xattr -dr com.apple.quarantine "/Applications/Rex Lights.app"`。
+然后在 Rex 里打开 **设置 → General**，把 **Remote Control** 打开（默认是关的）。点一颗灯会让 Rex 切到那个 agent 所在的会话，这个操作 Rex 只在 Remote Control 打开时才接受；没开的话点了只会把 Rex 调到前台，Rex Lights 会在鼠标旁边提示，并给一个按钮直接打开这一页设置。
 
 之后的版本 app 会自己检查（设置 → 通用 → 更新，默认开）。有新版时菜单最上面出现「更新到 … 并重启…」，设置 → 通用 里能看到更新说明。下载的安装包要通过发布密钥的签名校验、是 Rex Lights 本身、版本号对得上、代码签名有效，才会在退出后替换并重新打开。
 
@@ -119,9 +120,6 @@ claude mcp add --scope user rex-lights -- "/path/to/Rex Lights.app/Contents/MacO
 
 不用 MCP 也行：`RexLights pet-preview 名字 out.png` 渲染预览，`REXLIGHTS_PETS_DIR` 可以换宠物文件夹（测试用）。
 
-> 跳到**其他 session** 需要在 Rex 设置 → General 打开 **Remote Control**。
-> 不开的话只能聚焦 pane、把 Rex 调到前台，列表底部会有提示。
-
 ## 构建
 
 需要 Xcode（Swift 6）和 macOS 14+。
@@ -147,7 +145,7 @@ Claude Code、Codex 等程序会通过它上报 `idle / working / blocked / done
 - 启动时用一个 Lua 脚本（`rex do -`）一次性拉取所有 session、Tab、终端的状态记录
 - 之后用 `rex events --all --json` 实时接收 `program_status_changed / removed` 等事件
 - 画面预览：另一个 Lua 脚本调用每个终端的 `format` 方法拿 HTML（`rex capture --format=html` 同款），
-  只取最后「行数」那么多行；回答用 `rex send` / `rex send-key`
+  只取最后「行数」那么多行；回答也走 Lua 脚本，终端上还是同一个确认框才按键
 - 每 20 秒再拉一次快照兜底；server 断开会自动重连（不会替你启动 server）
 - 灯的动画全部跑在 Core Animation 上，常驻时 CPU 约 0%
 

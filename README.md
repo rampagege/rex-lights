@@ -56,6 +56,7 @@ You need macOS 14 or later and [Rex](https://www.superlogical.com/rex).
 1. Download `RexLights-<version>.zip` from [Releases](https://github.com/rampagege/rex-lights/releases), unzip it and drag `Rex Lights.app` into Applications.
 2. The app has a self-signed certificate (it isn't notarized by Apple), so macOS stops the first launch. Click **Done**, open **System Settings → Privacy & Security**, scroll down, click **Open Anyway** and enter your password. It won't ask again.
    Since macOS 15, Control-click → Open no longer gets past this. You can also clear the quarantine flag in Terminal first: `xattr -dr com.apple.quarantine "/Applications/Rex Lights.app"`.
+3. In Rex, open **Settings → General** and turn on **Remote Control** (it's off by default). Clicking a light switches Rex to that agent's session, and Rex only takes that from other apps with Remote Control on. Without it a click just brings Rex to the front, and Rex Lights shows a hint by the pointer with a button that opens the setting.
 
 **Updates.** The app checks GitHub Releases by itself (Settings → General → Updates, on by default). When a new version is out, **Update to … and Relaunch** appears at the top of its menu, and Settings → General shows the release notes. An update is installed only if it carries a valid signature from the release key, is Rex Lights itself at the advertised version and passes the code signature check; the app then swaps itself out and opens again.
 
@@ -83,8 +84,6 @@ You need macOS 14 or later and [Rex](https://www.superlogical.com/rex).
 - It finishes in the tab you're looking at, with Rex in front.
 - You click its light or list row, or choose Mark All as Seen.
 - "Green light lasts" runs out (30 minutes by default).
-
-> Jumping to **another session** needs **Remote Control** turned on in Rex → Settings → General. Without it Rex Lights can only focus the pane and bring Rex to the front; the list shows a hint.
 
 ## Custom pets
 
@@ -141,7 +140,7 @@ Rex implements the [Program Status Protocol (OSC 7501)](https://www.superlogical
 
 - At launch a Lua script (`rex do -`) reads the status records of every session, tab and terminal in one go.
 - After that, `rex events --all --json` streams `program_status_changed / removed` and other events.
-- Screen previews: another Lua script calls each terminal's `format` method for HTML (what `rex capture --format=html` does) and keeps only the last lines. Answers go through `rex send` / `rex send-key`.
+- Screen previews: another Lua script calls each terminal's `format` method for HTML (what `rex capture --format=html` does) and keeps only the last lines. Answers go through a Lua script too, which presses the keys only if the terminal still shows the same prompt.
 - Every 20 seconds it reads a fresh snapshot to be safe. If the server goes away it reconnects (it never starts the server for you).
 - All light animations run on Core Animation; when nothing changes, CPU use is about 0%.
 

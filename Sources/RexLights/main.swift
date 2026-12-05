@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var pet: PetController?
     private var statusItem: StatusItemController?
     private var jump: JumpController?
+    private let remoteControlHint = RemoteControlHint()
     private lazy var updater = Updater(settings: settings)
     private lazy var settingsWindow = SettingsWindowController(settings: settings, library: library, updater: updater)
 
@@ -48,6 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         settingsWindow.onPreviewSizeEditing = { [weak self] editing in self?.bar?.previewSizeEditing(editing) }
 
+        monitor.onRemoteControlRefused = { [remoteControlHint] in remoteControlHint.show() }
         monitor.onChange.append { [weak self] in
             self?.bar?.update()
             self?.pet?.update()
@@ -144,6 +146,7 @@ final class PreviewRenderer: NSObject, NSApplicationDelegate {
             renderMenuColors()
             renderMenuBarIcons()
             await renderScreens()
+            renderRemoteControlHint()
             await renderLanguageSwitch()
             monitor.stop()
             NSApp.terminate(nil)
@@ -453,6 +456,26 @@ final class PreviewRenderer: NSObject, NSApplicationDelegate {
                 .background(Color(nsColor: NSColor(srgbRed: 0.2, green: 0.24, blue: 0.3, alpha: 1))))
             full.frame = NSRect(origin: .zero, size: main)
             snapshot(full, "overview-main.png")
+        }
+    }
+
+    /// hint-dark.png and hint-light.png: the Remote Control hint.
+    private func renderRemoteControlHint() {
+        for (name, file) in [(NSAppearance.Name.darkAqua, "hint-dark.png"), (.aqua, "hint-light.png")] {
+            let backdrop = name == .darkAqua ? NSColor(white: 0.12, alpha: 1) : NSColor(white: 0.9, alpha: 1)
+            let view = NSHostingView(rootView: RemoteControlHintView(openSettings: {}, close: {})
+                .padding(16)
+                .background(Color(nsColor: backdrop)))
+            view.frame = NSRect(origin: .zero, size: view.fittingSize)
+            let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.appearance = NSAppearance(named: name)
+            window.contentView = view
+            view.layoutSubtreeIfNeeded()
+            defer { window.close() }
+            guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
+            view.cacheDisplay(in: view.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: directory.appendingPathComponent(file))
         }
     }
 

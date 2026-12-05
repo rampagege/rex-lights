@@ -25,13 +25,18 @@ struct AgentListView: View {
             content
             if monitor.needsRemoteControl {
                 Divider().opacity(0.5)
-                Text(L("To jump to other sessions, turn on Remote Control in Rex Settings → General.",
-                       "要跳到其他会话，请在 Rex 设置 → General 中打开 Remote Control。"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L("To jump to other sessions, turn on Remote Control in Rex Settings → General.",
+                           "要跳到其他会话，请在 Rex 设置 → General 中打开 Remote Control。"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button(L("Open Rex Settings", "打开 Rex 设置")) { AgentMonitor.openRexSettings() }
+                        .buttonStyle(.link)
+                        .font(.caption)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
             }
         }
         .frame(width: 340)

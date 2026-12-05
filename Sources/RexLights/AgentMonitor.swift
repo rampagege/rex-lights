@@ -49,6 +49,9 @@ final class AgentMonitor {
         SignalPolicy(freshDone: settings.finishedMinutes * 60, freshError: max(settings.finishedMinutes * 60, 2 * 60 * 60))
     }
     @ObservationIgnored var onChange: [() -> Void] = []
+    /// Called when Rex refused to switch sessions (Remote Control is off),
+    /// to tell the person right where they clicked.
+    @ObservationIgnored var onRemoteControlRefused: (() -> Void)?
 
     /// The `rex` command for this Mac, once found.
     var rexCLI: RexCLI? { cli }
@@ -355,6 +358,7 @@ final class AgentMonitor {
                 if error.localizedDescription.localizedCaseInsensitiveContains("Remote Control") {
                     needsRemoteControl = true
                     notify()
+                    onRemoteControlRefused?()
                 }
             }
             activateRex()
@@ -375,6 +379,13 @@ final class AgentMonitor {
             else { return nil }
             return (id, info?["label"] as? String)
         }
+    }
+
+    /// Opens Rex's Settings at General, where Remote Control is. A URL, not
+    /// a Rex action: actions are what Remote Control turns on.
+    static func openRexSettings() {
+        guard let url = URL(string: "rex://settings/general") else { return }
+        NSWorkspace.shared.open(url)
     }
 
     private func activateRex() {
