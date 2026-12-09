@@ -6,15 +6,15 @@ import RexLightsCore
 enum PetMood: Equatable {
     case sleeping   // nothing going on
     case working
-    case needsYou(count: Int)
+    case needsYou
     case failed
     case happy      // something just finished
     case offline
 
-    init(signal: Signal?, needsYouCount: Int, offline: Bool) {
+    init(signal: Signal?, offline: Bool) {
         if offline { self = .offline; return }
         switch signal {
-        case .needsYou?: self = .needsYou(count: needsYouCount)
+        case .needsYou?: self = .needsYou
         case .failed?: self = .failed
         case .working?: self = .working
         case .finished?: self = .happy
@@ -70,7 +70,6 @@ final class PetView: NSView {
     private let rightEye = CAShapeLayer()
     private let mouth = CAShapeLayer()
     private let accessory = CATextLayer()
-    private let badge = CATextLayer()
 
     private var mood: PetMood?
     private var mouseDownPoint: NSPoint?
@@ -92,7 +91,7 @@ final class PetView: NSView {
         return NSRect(x: r.minX * scale, y: r.minY * scale, width: r.width * scale, height: r.height * scale)
     }
 
-    /// Room around a skin for hops above it and the badge beside it.
+    /// Room around a skin for hops above it and side-to-side shakes.
     static func skinSize(_ side: CGFloat) -> NSSize {
         NSSize(width: side + 28, height: side + 10 + side * 0.2 + 8)
     }
@@ -166,15 +165,6 @@ final class PetView: NSView {
         accessory.font = NSFont.systemFont(ofSize: 15, weight: .heavy)
         root.addSublayer(accessory)
 
-        badge.frame = CGRect(x: bodyRect.minX - 10, y: bodyRect.maxY - 6, width: 16, height: 16)
-        badge.cornerRadius = 8
-        badge.alignmentMode = .center
-        badge.fontSize = 10
-        badge.font = NSFont.systemFont(ofSize: 10, weight: .bold)
-        badge.foregroundColor = NSColor.black.cgColor
-        badge.backgroundColor = Palette.nsColor(.needsYou).cgColor
-        root.addSublayer(badge)
-
         apply(.sleeping)
     }
 
@@ -186,7 +176,6 @@ final class PetView: NSView {
     private func updateTextScale() {
         let pixels = (window?.backingScaleFactor ?? 2) * scale
         accessory.contentsScale = pixels
-        badge.contentsScale = pixels
     }
 
     // MARK: Skin
@@ -224,9 +213,6 @@ final class PetView: NSView {
             ellipseIn: CGRect(x: bodyRect.midX - shadowWidth / 2, y: bodyRect.minY - 5, width: shadowWidth, height: blob ? 6 : 7),
             transform: nil
         )
-        badge.frame = blob
-            ? CGRect(x: bodyRect.minX - 10, y: bodyRect.maxY - 6, width: 16, height: 16)
-            : CGRect(x: bodyRect.minX - 8, y: bodyRect.maxY - 12, width: 16, height: 16)
         CATransaction.commit()
 
         updateTextScale()
@@ -240,7 +226,6 @@ final class PetView: NSView {
 
     func apply(_ newMood: PetMood) {
         guard newMood != mood else { return }
-        let changedKind = !sameKind(newMood, mood)
         mood = newMood
 
         CATransaction.begin()
@@ -251,26 +236,9 @@ final class PetView: NSView {
             body.shadowColor = color.cgColor
             drawFace(newMood)
         }
-
-        if case let .needsYou(count) = newMood, count > 1 {
-            badge.string = "\(count)"
-            badge.isHidden = false
-        } else {
-            badge.isHidden = true
-        }
         CATransaction.commit()
 
-        if changedKind { restartAnimations(newMood) }
-    }
-
-    private func sameKind(_ a: PetMood, _ b: PetMood?) -> Bool {
-        switch (a, b) {
-        case (.needsYou, .needsYou?), (.sleeping, .sleeping?), (.working, .working?),
-             (.failed, .failed?), (.happy, .happy?), (.offline, .offline?):
-            return true
-        default:
-            return false
-        }
+        restartAnimations(newMood)
     }
 
     private func drawFace(_ mood: PetMood) {
@@ -337,14 +305,9 @@ final class PetView: NSView {
             eye.lineWidth = 1.8
         }
         mouth.path = mouthPath
-        mouth.fillColor = (mood == .sleeping || isNeedsYou(mood)) ? ink : nil
+        mouth.fillColor = (mood == .sleeping || mood == .needsYou) ? ink : nil
         accessory.string = accessoryText
         accessory.foregroundColor = accessoryColor.cgColor
-    }
-
-    private func isNeedsYou(_ mood: PetMood) -> Bool {
-        if case .needsYou = mood { return true }
-        return false
     }
 
     private func restartAnimations(_ mood: PetMood) {

@@ -522,7 +522,7 @@ final class PreviewRenderer: NSObject, NSApplicationDelegate {
 
     /// One row for the blob, one for each pet pack, as the app would draw them.
     private func renderPets() {
-        let moods: [PetMood] = [.sleeping, .working, .needsYou(count: 3), .failed, .happy, .offline]
+        let moods: [PetMood] = [.sleeping, .working, .needsYou, .failed, .happy, .offline]
         let store = PetPackStore()
         let skins: [PetSkin?] = [nil] + store.packNames().compactMap { try? PetImages.loadSkin($0, store: store) }
         let rows: [NSView] = skins.map { skin in

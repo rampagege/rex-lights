@@ -48,7 +48,6 @@ final class PetController: NSObject, NSWindowDelegate {
     func update() {
         pet.apply(PetMood(
             signal: monitor.overallSignal,
-            needsYouCount: monitor.count(.needsYou),
             offline: monitor.isOffline
         ))
     }

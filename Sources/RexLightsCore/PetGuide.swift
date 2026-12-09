@@ -61,7 +61,7 @@ public enum PetGuide {
     - `fps`: 0.5–30, default 6.
     - `motion`: whole-body movement on top of the frames: `none` / `breathe` / `bob` / `hop` / `shake` / `bounce`.
 
-    The app draws the "needs you" count badge; don't put it in the images.
+    The pet shows a mood, not a count: how many agents wait is on the light bar and the menu bar icon. Don't draw numbers into the images.
 
     ## Drawing tips
 
@@ -99,7 +99,7 @@ public enum PetGuide {
     - `fps`：0.5–30，默认 6。
     - `motion`：整体动作，叠加在帧动画上，可选 `none` / `breathe` / `bob` / `hop` / `shake` / `bounce`。
 
-    「等你」的数量角标由 App 画，图里不用画。
+    宠物只表现状态，不显示数量：几个 agent 在等你，看灯条和菜单栏图标。图里不要画数字。
 
     ## 画图建议
 
