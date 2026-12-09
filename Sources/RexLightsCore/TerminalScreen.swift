@@ -294,7 +294,7 @@ extension TerminalScreen {
 
 extension TermLine {
     /// Columns a character takes in a terminal: two for CJK and emoji.
-    static func width(_ character: Character) -> Int {
+    public static func width(_ character: Character) -> Int {
         guard let value = character.unicodeScalars.first?.value else { return 1 }
         switch value {
         case 0x1100...0x115F, 0x2E80...0x303E, 0x3041...0x33FF, 0x3400...0x4DBF, 0x4E00...0x9FFF,
