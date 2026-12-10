@@ -103,6 +103,10 @@ final class AppSettings {
     var checkForUpdates: Bool { didSet { save(checkForUpdates, "checkForUpdates") } }
     /// Previews offer option buttons and a reply field that type into the agent.
     var allowAnswers: Bool { didSet { save(allowAnswers, "allowAnswers") } }
+    /// Last state filter chosen in the overview (nil = show all).
+    var overviewFilter: Signal? {
+        didSet { defaults.set(overviewFilter?.storageKey ?? "", forKey: "overviewFilter") }
+    }
 
     static let ledLengthRange: ClosedRange<Double> = 4...48
     static let ledHeightRange: ClosedRange<Double> = 3...16
@@ -141,6 +145,7 @@ final class AppSettings {
         overviewShortcut = OverviewShortcut(rawValue: defaults.string(forKey: "overviewShortcut") ?? "") ?? .optionGrave
         jumpShortcut = JumpShortcut(rawValue: defaults.string(forKey: "jumpShortcut") ?? "") ?? .optionShiftGrave
         allowAnswers = defaults.object(forKey: "allowAnswers") as? Bool ?? true
+        overviewFilter = defaults.string(forKey: "overviewFilter").flatMap(Signal.init(storageKey:))
         previewScale = defaults.object(forKey: "previewScale") as? Double ?? 1
         checkForUpdates = defaults.object(forKey: "checkForUpdates") as? Bool ?? true
         Lang.choice = language

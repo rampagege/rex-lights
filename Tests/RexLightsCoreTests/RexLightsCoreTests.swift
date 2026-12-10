@@ -419,6 +419,40 @@ struct BarMetricsTests {
     }
 }
 
+@Suite("Bar anchor")
+struct BarAnchorTests {
+    private let screen = CGRect(x: 0, y: 0, width: 2560, height: 1440)
+
+    @Test func snapsNearCenterAndClassifiesRegions() {
+        // Within ±12pt of screen center snaps to screenCenter.
+        #expect(BarAnchor.from(frame: CGRect(x: 1160, y: 1389, width: 233, height: 45), screen: screen) == .screenCenter)
+        // Left third pins left edge; right third pins right edge; off-center middle pins center.
+        #expect(BarAnchor.from(frame: CGRect(x: 100, y: 1389, width: 200, height: 45), screen: screen) == .left(100))
+        #expect(BarAnchor.from(frame: CGRect(x: 2100, y: 1389, width: 200, height: 45), screen: screen) == .right(2300))
+        #expect(BarAnchor.from(frame: CGRect(x: 1400, y: 1389, width: 200, height: 45), screen: screen) == .center(1500))
+    }
+
+    @Test func neverDriftsAcrossOddAndEvenWidths() {
+        let anchor = BarAnchor.screenCenter
+        for width in [CGFloat(100), 133, 233, 471, 89, 233, 100] {
+            let x = anchor.originX(forWidth: width, screen: screen)
+            let midX = x + width / 2
+            #expect(abs(midX - screen.midX) <= 0.5)
+        }
+        // Switching to a wider display keeps it centered on the new display.
+        let wide = CGRect(x: 0, y: 0, width: 5120, height: 1440)
+        #expect(anchor.originX(forWidth: 200, screen: wide) == 2460)
+    }
+
+    @Test func storageRoundTrips() {
+        for anchor in [BarAnchor.screenCenter, .left(42.5), .center(1024), .right(2500)] {
+            #expect(BarAnchor(stored: anchor.stored) == anchor)
+        }
+        #expect(BarAnchor(stored: "") == nil)
+        #expect(BarAnchor(stored: "bogus:123") == nil)
+    }
+}
+
 @Suite("Language")
 struct LanguageTests {
     @Test func choiceOverridesSystem() {

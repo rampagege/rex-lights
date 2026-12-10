@@ -14,6 +14,28 @@ public enum Signal: Int, Sendable, Comparable, CaseIterable {
     case resting
 
     public static func < (lhs: Signal, rhs: Signal) -> Bool { lhs.rawValue < rhs.rawValue }
+
+    /// Stable name for persisting a chosen signal in UserDefaults.
+    public var storageKey: String {
+        switch self {
+        case .needsYou: return "needsYou"
+        case .failed: return "failed"
+        case .working: return "working"
+        case .finished: return "finished"
+        case .resting: return "resting"
+        }
+    }
+
+    public init?(storageKey: String) {
+        switch storageKey {
+        case "needsYou": self = .needsYou
+        case "failed": self = .failed
+        case "working": self = .working
+        case "finished": self = .finished
+        case "resting": self = .resting
+        default: return nil
+        }
+    }
 }
 
 /// Turns a record's state into a signal, fading old `done`/`error` results.

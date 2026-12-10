@@ -68,9 +68,9 @@ final class OverviewController {
         // Switching to another app (⌘Tab, a click elsewhere) puts it away.
         panel.onResignKey = { [weak self] in self?.close() }
         order = OverviewView.urgencyOrder(monitor)
-        selection.filter = nil
-        // The most urgent card is picked to start with.
-        selection.agentID = OverviewView.ordered(monitor, order: order).first?.id
+        selection.filter = settings.overviewFilter
+        // The most urgent visible card is picked to start with.
+        selection.agentID = OverviewView.shown(monitor, order: order, filter: selection.filter).first?.id
         let view = OverviewView(
             monitor: monitor, feed: feed, size: frame.size,
             order: order,
@@ -155,6 +155,7 @@ extension OverviewController {
         if event.keyCode == UInt16(kVK_Tab) {
             let choices = OverviewFilter.choices(counts: OverviewView.counts(monitor), active: selection.filter)
             selection.filter = OverviewFilter.step(from: selection.filter, in: choices, backwards: event.modifierFlags.contains(.shift))
+            settings.overviewFilter = selection.filter
             OverviewView.keepSelectionShown(selection, monitor: monitor, order: order)
             return true
         }
@@ -414,6 +415,7 @@ struct OverviewView: View {
         let tint = choice.map { Palette.color($0) } ?? Color.white
         return Button {
             selection.filter = active ? nil : choice
+            monitor.settings.overviewFilter = selection.filter
             Self.keepSelectionShown(selection, monitor: monitor, order: order)
         } label: {
             Text("\(choice.map(Self.word) ?? L("All", "全部")) \(count)")

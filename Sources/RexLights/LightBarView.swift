@@ -34,6 +34,7 @@ final class LightBarView: NSView, NSViewToolTipOwner {
     var captionHint = ""
     var onHover: ((Bool) -> Void)?
     var onHoverTarget: ((HoverTarget) -> Void)?
+    var onDragEnd: (() -> Void)?
     var menuProvider: (() -> NSMenu)?
     /// Called with true just before the right-click menu opens, false once it closes.
     var onContextMenu: ((Bool) -> Void)?
@@ -460,6 +461,7 @@ final class LightBarView: NSView, NSViewToolTipOwner {
         if hypot(p.x - start.x, p.y - start.y) > 3 {
             didDrag = true
             window?.performDrag(with: event)
+            onDragEnd?()
         }
     }
 

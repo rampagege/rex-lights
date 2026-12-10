@@ -9,10 +9,16 @@ final class LightBarController: NSObject, NSWindowDelegate {
     private let settings: AppSettings
     private let popover: AgentPopover
     private let position = PanelPosition(key: "barOrigin")
+    private static let anchorKey = "barAnchor"
+    private var anchor: BarAnchor = .screenCenter
     private var isResizing = false
     /// The next resize keeps the left edge, so the caption toggle stays under
     /// the pointer while the caption opens or closes to its right.
     private var keepLeftEdge = false
+    /// Set after toggling the caption when the bar's anchor isn't left-pinned:
+    /// once the pointer leaves the bar, slide back to `anchor`.
+    private var deferredRealign = false
+    nonisolated(unsafe) private var screenObserver: NSObjectProtocol?
     /// The light (or caption) under the pointer, which decides what the
     /// popover shows and where it points.
     private var hoverTarget: LightBarView.HoverTarget = .none
@@ -46,6 +52,11 @@ final class LightBarController: NSObject, NSWindowDelegate {
         bar.onToggleCaption = { [weak self] in
             guard let self else { return }
             keepLeftEdge = true
+            if case .left = anchor {
+                deferredRealign = false
+            } else {
+                deferredRealign = true
+            }
             settings.captionVisible.toggle()
         }
         bar.onOverview = { [weak self] in
@@ -56,22 +67,53 @@ final class LightBarController: NSObject, NSWindowDelegate {
             guard let self else { return }
             // Leaving the bar (on the way to the popover) keeps what's shown,
             // even if the pointer crossed a neighbouring light.
-            if !inside { retargetTask?.cancel() }
+            if !inside {
+                retargetTask?.cancel()
+                if deferredRealign {
+                    deferredRealign = false
+                    realignToAnchor(animated: true)
+                }
+            }
             cameFromButton = inside && bar.pointerOnButton
             hoverChanged(inside && !bar.pointerOnButton)
         }
         bar.onHoverTarget = { [weak self] target in self?.hoverTargetChanged(target) }
+        bar.onDragEnd = { [weak self] in
+            guard let self, self.anchor == .screenCenter else { return }
+            self.realignToAnchor(animated: true)
+        }
         bar.menuProvider = menuProvider
         bar.onContextMenu = { [weak self] open in self?.popover.contextMenu(open: open) }
 
         // Back where it was, at the size it had, then resized from there.
+        var usedFallback = false
         position.restore(panel) { panel in
+            usedFallback = true
             // Top center of the main screen, just under the menu bar.
             let screen = NSScreen.main?.visibleFrame ?? .zero
-            return NSPoint(x: screen.midX - panel.frame.width / 2, y: screen.maxY - panel.frame.height - 2)
+            return NSPoint(x: (screen.midX - panel.frame.width / 2).rounded(), y: screen.maxY - panel.frame.height - 2)
+        }
+        if usedFallback {
+            anchor = .screenCenter
+        } else if let saved = UserDefaults.standard.string(forKey: Self.anchorKey).flatMap(BarAnchor.init(stored:)) {
+            anchor = saved
+        } else {
+            anchor = BarAnchor.from(frame: panel.frame, screen: currentScreenFrame())
+        }
+        saveAnchor()
+        screenObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.realignToAnchor(animated: false) }
         }
         update()
         applyVisibility()
+    }
+
+    deinit {
+        if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
     }
 
     // MARK: Updates
@@ -118,39 +160,63 @@ final class LightBarController: NSObject, NSWindowDelegate {
 
     func resetPosition() {
         guard let screen = NSScreen.main?.visibleFrame else { return }
-        panel.setFrameOrigin(NSPoint(x: screen.midX - panel.frame.width / 2, y: screen.maxY - panel.frame.height - 2))
+        anchor = .screenCenter
+        deferredRealign = false
+        saveAnchor()
+        isResizing = true
+        panel.setFrameOrigin(NSPoint(x: (screen.midX - panel.frame.width / 2).rounded(), y: screen.maxY - panel.frame.height - 2))
+        isResizing = false
         position.save(panel)
     }
 
-    /// Resizes around the edge the bar is closest to, so a bar parked at the
-    /// right edge of the screen grows to the left.
+    private func currentScreenFrame() -> NSRect {
+        (panel.screen ?? NSScreen.main)?.visibleFrame ?? panel.frame
+    }
+
+    private func saveAnchor() {
+        UserDefaults.standard.set(anchor.stored, forKey: Self.anchorKey)
+    }
+
+    private func realignToAnchor(animated: Bool) {
+        let frame = panel.frame
+        let screen = currentScreenFrame()
+        let newX = anchor.originX(forWidth: frame.width, screen: screen)
+        let top = NSPoint(x: frame.midX, y: frame.maxY - 1)
+        let target = ScreenFit.clamp(NSRect(x: newX, y: frame.origin.y, width: frame.width, height: frame.height), anchor: top)
+        guard frame != target else { return }
+        isResizing = true
+        panel.setFrame(target, display: true, animate: animated)
+        isResizing = false
+        position.save(panel)
+    }
+
+    /// Resizes around the stored horizontal anchor so centered bars never drift
+    /// across odd-width resizes, caption toggles, edge clamps or display changes.
     private func resize(to size: NSSize) {
-        var frame = panel.frame
-        guard frame.size != size else { return }
-        let screen = (panel.screen ?? NSScreen.main)?.visibleFrame ?? frame
-        let relative = (frame.midX - screen.minX) / max(screen.width, 1)
+        let frame = panel.frame
+        let screen = currentScreenFrame()
         let newX: CGFloat
-        if keepLeftEdge {
+        if keepLeftEdge || deferredRealign {
             keepLeftEdge = false
             newX = frame.minX
-        } else if relative < 1.0 / 3 {
-            newX = frame.minX
-        } else if relative > 2.0 / 3 {
-            newX = frame.maxX - size.width
         } else {
-            newX = frame.midX - size.width / 2
+            newX = anchor.originX(forWidth: size.width, screen: screen)
         }
         // Keep the top edge fixed, and the whole bar on its screen.
         let top = NSPoint(x: frame.midX, y: frame.maxY - 1)
-        frame = ScreenFit.clamp(NSRect(x: newX, y: frame.maxY - size.height, width: size.width, height: size.height), anchor: top)
+        let target = ScreenFit.clamp(NSRect(x: newX, y: frame.maxY - size.height, width: size.width, height: size.height), anchor: top)
+        guard frame != target else { return }
         isResizing = true
-        panel.setFrame(frame, display: true, animate: false)
+        panel.setFrame(target, display: true, animate: false)
         isResizing = false
         bar.frame = NSRect(origin: .zero, size: size)
     }
 
     func windowDidMove(_ notification: Notification) {
         guard !isResizing else { return }
+        deferredRealign = false
+        anchor = BarAnchor.from(frame: panel.frame, screen: currentScreenFrame())
+        saveAnchor()
         position.save(panel)
     }
 

@@ -242,3 +242,60 @@ public enum OverviewFilter {
         return choices[(i + (backwards ? n - 1 : 1)) % n]
     }
 }
+
+/// Which horizontal point a resizing light bar stays anchored to. Remembering
+/// this explicitly — instead of deriving the next position from the window's
+/// integer-rounded frame — keeps a centered bar from drifting off center across
+/// odd-width resizes, caption toggles, temporary edge clamps or screen changes.
+public enum BarAnchor: Equatable, Sendable {
+    /// Horizontally centered on whichever screen the bar sits on.
+    case screenCenter
+    /// Pinned by its left edge (`minX` in screen coordinates).
+    case left(CGFloat)
+    /// Pinned by an explicit horizontal center (`midX` in screen coordinates).
+    case center(CGFloat)
+    /// Pinned by its right edge (`maxX` in screen coordinates).
+    case right(CGFloat)
+
+    /// Dragging (or migrating a saved frame) within this distance of the
+    /// screen's horizontal center snaps to `.screenCenter`.
+    public static let centerSnap: CGFloat = 12
+
+    public static func from(frame: CGRect, screen: CGRect) -> BarAnchor {
+        if abs(frame.midX - screen.midX) <= centerSnap { return .screenCenter }
+        let relative = (frame.midX - screen.minX) / max(screen.width, 1)
+        if relative < 1.0 / 3 { return .left(frame.minX) }
+        if relative > 2.0 / 3 { return .right(frame.maxX) }
+        return .center(frame.midX)
+    }
+
+    public func originX(forWidth width: CGFloat, screen: CGRect) -> CGFloat {
+        switch self {
+        case .screenCenter: return (screen.midX - width / 2).rounded()
+        case let .left(x): return x.rounded()
+        case let .center(midX): return (midX - width / 2).rounded()
+        case let .right(maxX): return (maxX - width).rounded()
+        }
+    }
+
+    public var stored: String {
+        switch self {
+        case .screenCenter: return "screenCenter"
+        case let .left(x): return "left:\(x)"
+        case let .center(x): return "center:\(x)"
+        case let .right(x): return "right:\(x)"
+        }
+    }
+
+    public init?(stored: String) {
+        if stored == "screenCenter" { self = .screenCenter; return }
+        let parts = stored.split(separator: ":", maxSplits: 1)
+        guard parts.count == 2, let value = Double(parts[1]) else { return nil }
+        switch parts[0] {
+        case "left": self = .left(CGFloat(value))
+        case "center": self = .center(CGFloat(value))
+        case "right": self = .right(CGFloat(value))
+        default: return nil
+        }
+    }
+}

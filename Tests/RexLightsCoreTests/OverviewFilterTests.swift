@@ -20,4 +20,12 @@ struct OverviewFilterTests {
         #expect(OverviewFilter.step(from: nil, in: choices, backwards: true) == .working)
         #expect(OverviewFilter.step(from: .finished, in: choices) == .needsYou)   // gone: as if on everything
     }
+
+    @Test func signalStorageKeysRoundTrip() {
+        for signal in Signal.allCases {
+            #expect(Signal(storageKey: signal.storageKey) == signal)
+        }
+        #expect(Signal(storageKey: "") == nil)
+        #expect(Signal(storageKey: "unknown") == nil)
+    }
 }
