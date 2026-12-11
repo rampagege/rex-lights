@@ -1,8 +1,13 @@
 # Rex Lights
 
+[![Latest release](https://img.shields.io/github/v/release/rampagege/rex-lights)](https://github.com/rampagege/rex-lights/releases)
+[![License: MIT](https://img.shields.io/github/license/rampagege/rex-lights)](LICENSE)
+![macOS 14+](https://img.shields.io/badge/macOS-14%2B-000000?logo=apple&logoColor=white)
+[![Requires Rex](https://img.shields.io/badge/requires-Rex-6f42c1)](https://www.superlogical.com/rex)
+
 **English** · [简体中文](README.zh-CN.md)
 
-**See what your AI coding agents are doing without switching windows.** A floating light bar, menu bar icon and desktop pet for macOS that show, live, which agents in [Rex](https://www.superlogical.com/rex) (Claude Code, Codex or any program that reports its status) are working, waiting for your approval, finished or failed. Hover a light to see that agent's terminal and answer its prompt right there.
+**See what your AI coding agents are doing without switching windows.** A floating light bar, menu bar icon and desktop pet for macOS that show, live, which agents in [Rex](https://www.superlogical.com/rex) (Claude Code, Codex or any program that reports its status) are working, waiting for your approval, finished or failed. Hover a light to see that agent's terminal and answer its prompt right there. Agents on the other machines Rex is connected to show up too.
 
 > An unofficial companion app: not made by or affiliated with Superlogical, the makers of Rex.
 
