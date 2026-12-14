@@ -1,6 +1,7 @@
-/// The original built-in pets: Rexy, Glimmer, Inko and Beep. Each draws the
-/// six moods as SVG on a 120 × 120 canvas, two frames where a mood moves,
-/// in the same file layout as the orange cat.
+/// The original built-in pets: Rexy, Glimmer, Inko and Beep. Glimmer, Inko
+/// and Beep draw the six moods as SVG on a 120 × 120 canvas, two frames where
+/// a mood moves, in the same file layout as the orange cat. Rexy uses the
+/// same layout with PNG frames.
 
 // MARK: - Shared pieces
 
@@ -12,20 +13,21 @@ enum PetArt {
     static let green = "#33D65C"
     static let dim = "#8A8F99"
 
-    /// The same files and timing for every built-in pet.
-    static var moods: [String: PetMoodSpec] {
+    /// The same files and timing for every built-in pet; `ext` is the
+    /// frames' file type.
+    static func moods(_ ext: String = "svg") -> [String: PetMoodSpec] {
         [
-            "sleeping": PetMoodSpec(frames: ["sleeping-1.svg", "sleeping-2.svg"], fps: 1.2),
-            "working": PetMoodSpec(frames: ["working-1.svg", "working-2.svg"], fps: 5),
-            "needsYou": PetMoodSpec(frames: ["needs-you-1.svg", "needs-you-2.svg"], fps: 4),
-            "failed": PetMoodSpec(frames: ["failed.svg"]),
-            "happy": PetMoodSpec(frames: ["happy-1.svg", "happy-2.svg"], fps: 3),
-            "offline": PetMoodSpec(frames: ["offline.svg"]),
+            "sleeping": PetMoodSpec(frames: ["sleeping-1.\(ext)", "sleeping-2.\(ext)"], fps: 1.2),
+            "working": PetMoodSpec(frames: ["working-1.\(ext)", "working-2.\(ext)"], fps: 5),
+            "needsYou": PetMoodSpec(frames: ["needs-you-1.\(ext)", "needs-you-2.\(ext)"], fps: 4),
+            "failed": PetMoodSpec(frames: ["failed.\(ext)"]),
+            "happy": PetMoodSpec(frames: ["happy-1.\(ext)", "happy-2.\(ext)"], fps: 3),
+            "offline": PetMoodSpec(frames: ["offline.\(ext)"]),
         ]
     }
 
-    static func manifest(_ description: String) -> PetManifest {
-        PetManifest(size: 84, author: "Rex Lights", description: description, moods: moods)
+    static func manifest(_ description: String, ext: String = "svg") -> PetManifest {
+        PetManifest(size: 84, author: "Rex Lights", description: description, moods: moods(ext))
     }
 
     static func document(_ parts: [String]) -> String {
@@ -94,122 +96,15 @@ enum PetArt {
 
 // MARK: - Rexy, the little dinosaur
 
+/// Rexy is a clay render of its original drawing, kept as PNG in art/rexy and
+/// embedded by scripts/embed-pet-art.sh; same moods and timing as the others.
 enum Rexy {
     static var pet: BuiltinPet {
         BuiltinPet(
             id: "rexy", englishName: "Rexy", chineseName: "小恐龙",
-            manifest: PetArt.manifest(L("A round little dinosaur, named after Rex.", "圆滚滚的小恐龙，跟 Rex 同名。")),
-            files: files
+            manifest: PetArt.manifest(L("A round little clay dinosaur, named after Rex.", "圆滚滚的黏土小恐龙，跟 Rex 同名。"), ext: "png"),
+            files: RexyArt.files
         )
-    }
-
-    struct Colors {
-        let body, belly, spike, line, cheek: String
-        static let green = Colors(body: "#6FCF97", belly: "#DFF5E6", spike: "#3FA46A", line: "#1E5E3A", cheek: "#FF9AA2")
-        static let grey = Colors(body: "#B9BEC7", belly: "#E6E8EC", spike: "#9AA0AA", line: "#4E535C", cheek: "#C9B5BA")
-    }
-
-    enum Eyes { case closed, down, big, crossed, happy, flat }
-    enum Mouth { case small, flat, open, wavy, grin }
-    enum Pose { case sitting, typing(leftUp: Bool), waving(high: Bool), cheering(high: Bool) }
-
-    static var files: [String: String] {
-        [
-            "sleeping-1.svg": svg(eyes: .closed, mouth: .small, extras: PetArt.zzz(88, 30, big: false)),
-            "sleeping-2.svg": svg(eyes: .closed, mouth: .small, extras: PetArt.zzz(88, 30, big: true)),
-            "working-1.svg": svg(eyes: .down, mouth: .flat, pose: .typing(leftUp: true)),
-            "working-2.svg": svg(eyes: .down, mouth: .flat, pose: .typing(leftUp: false)),
-            "needs-you-1.svg": svg(eyes: .big, mouth: .open, pose: .waving(high: false), extras: PetArt.bang(100, 24)),
-            "needs-you-2.svg": svg(eyes: .big, mouth: .open, pose: .waving(high: true), extras: PetArt.bang(100, 24)),
-            "failed.svg": svg(eyes: .crossed, mouth: .wavy, extras: PetArt.sweat(94, 32) + PetArt.cross(22, 22)),
-            "happy-1.svg": svg(eyes: .happy, mouth: .grin, pose: .cheering(high: true), lift: 6,
-                               extras: PetArt.star(18, 28, 8) + PetArt.star(102, 18, 5)),
-            "happy-2.svg": svg(eyes: .happy, mouth: .grin, pose: .cheering(high: false), lift: 2,
-                               extras: PetArt.star(20, 40, 5) + PetArt.star(100, 20, 8)),
-            "offline.svg": svg(.grey, eyes: .flat, mouth: .flat, extras: PetArt.question(90, 8)),
-        ]
-    }
-
-    static func svg(_ c: Colors = .green, eyes: Eyes, mouth: Mouth, pose: Pose = .sitting, lift: Double = 0, extras: String = "") -> String {
-        var p: [String] = []
-        let cheering: Bool
-        if case .cheering = pose { cheering = true } else { cheering = false }
-
-        // Tail and back spikes, behind everything.
-        let tail = cheering ? "M36 92 Q16 90 12 72 Q24 82 38 82 Z" : "M36 92 Q14 98 10 80 Q22 88 38 82 Z"
-        p.append(##"<path d="\##(tail)" fill="\##(c.body)" stroke="\##(c.line)" stroke-width="2.5" stroke-linejoin="round"/>"##)
-        p.append(##"<path d="M40 42 L41 29 L49 35 L52 23 L59 31 L65 22 L69 31 Z" fill="\##(c.spike)" stroke="\##(c.line)" stroke-width="2.5" stroke-linejoin="round"/>"##)
-
-        // Raised arms go behind the body.
-        switch pose {
-        case let .waving(high):
-            p.append(PetArt.limb(high ? "M80 78 L93 59" : "M80 78 L97 67", fill: c.body, line: c.line))
-        case let .cheering(high):
-            let y = high ? 59.0 : 64.0
-            p.append(PetArt.limb("M40 78 L29 \(y)", fill: c.body, line: c.line))
-            p.append(PetArt.limb("M80 78 L91 \(y)", fill: c.body, line: c.line))
-        default:
-            break
-        }
-
-        p.append(##"<ellipse cx="58" cy="86" rx="27" ry="22" fill="\##(c.body)" stroke="\##(c.line)" stroke-width="2.5"/>"##)
-        p.append(##"<ellipse cx="62" cy="91" rx="15" ry="13" fill="\##(c.belly)"/>"##)
-        for x in [46.0, 72.0] {
-            p.append(##"<ellipse cx="\##(x)" cy="106" rx="10" ry="5" fill="\##(c.body)" stroke="\##(c.line)" stroke-width="2.5"/>"##)
-        }
-        if case .sitting = pose {
-            p.append(##"<path d="M70 80 Q77 84 80 79" fill="none" stroke="\##(c.line)" stroke-width="2.2" stroke-linecap="round"/>"##)
-        }
-
-        p.append(##"<ellipse cx="64" cy="54" rx="27" ry="22" fill="\##(c.body)" stroke="\##(c.line)" stroke-width="2.5"/>"##)
-        p.append(##"<ellipse cx="51" cy="62" rx="4" ry="2.5" fill="\##(c.cheek)" opacity="0.8"/>"##)
-        p.append(##"<ellipse cx="79" cy="62" rx="4" ry="2.5" fill="\##(c.cheek)" opacity="0.8"/>"##)
-        p.append(eye(eyes, x: 56, c) + eye(eyes, x: 72, c))
-        p.append(self.mouth(mouth, c))
-
-        if case let .typing(leftUp) = pose {
-            p.append(##"<rect x="54" y="78" width="38" height="24" rx="3" fill="#2B3240" stroke="\##(c.line)" stroke-width="2"/>"##)
-            p.append(##"<rect x="59" y="83" width="18" height="3" rx="1.5" fill="\##(PetArt.blue)"/>"##)
-            p.append(##"<rect x="59" y="89" width="\##(leftUp ? 26 : 20)" height="3" rx="1.5" fill="\##(PetArt.blue)" opacity="0.6"/>"##)
-            p.append(##"<rect x="46" y="101" width="54" height="6" rx="3" fill="#9AA5B8" stroke="\##(c.line)" stroke-width="2"/>"##)
-            p.append(##"<ellipse cx="54" cy="\##(leftUp ? 97 : 100)" rx="5" ry="3.5" fill="\##(c.body)" stroke="\##(c.line)" stroke-width="2"/>"##)
-            p.append(##"<ellipse cx="90" cy="\##(leftUp ? 100 : 97)" rx="5" ry="3.5" fill="\##(c.body)" stroke="\##(c.line)" stroke-width="2"/>"##)
-        }
-
-        return PetArt.document(PetArt.lifted(lift, p) + [extras])
-    }
-
-    static func eye(_ eyes: Eyes, x: Double, _ c: Colors) -> String {
-        let y = 53.0
-        switch eyes {
-        case .closed:
-            return ##"<path d="M\##(x - 4) \##(y) Q\##(x) \##(y + 3.5) \##(x + 4) \##(y)" fill="none" stroke="\##(c.line)" stroke-width="2.4" stroke-linecap="round"/>"##
-        case .down:
-            return ##"<circle cx="\##(x)" cy="\##(y + 2)" r="3" fill="\##(c.line)"/>"##
-        case .big:
-            return ##"<circle cx="\##(x)" cy="\##(y - 1)" r="4.5" fill="\##(c.line)"/><circle cx="\##(x + 1.6)" cy="\##(y - 2.6)" r="1.5" fill="#fff"/>"##
-        case .crossed:
-            return ##"<path d="M\##(x - 3.5) \##(y - 3.5) L\##(x + 3.5) \##(y + 3.5) M\##(x + 3.5) \##(y - 3.5) L\##(x - 3.5) \##(y + 3.5)" stroke="\##(c.line)" stroke-width="2.4" stroke-linecap="round"/>"##
-        case .happy:
-            return ##"<path d="M\##(x - 4) \##(y + 1.5) Q\##(x) \##(y - 4.5) \##(x + 4) \##(y + 1.5)" fill="none" stroke="\##(c.line)" stroke-width="2.4" stroke-linecap="round"/>"##
-        case .flat:
-            return ##"<path d="M\##(x - 4) \##(y) H\##(x + 4)" stroke="\##(c.line)" stroke-width="2.4" stroke-linecap="round"/>"##
-        }
-    }
-
-    static func mouth(_ mouth: Mouth, _ c: Colors) -> String {
-        switch mouth {
-        case .small:
-            return ##"<path d="M62 61 Q64 62.5 66 61" fill="none" stroke="\##(c.line)" stroke-width="2" stroke-linecap="round"/>"##
-        case .flat:
-            return ##"<path d="M61.5 62 H66.5" stroke="\##(c.line)" stroke-width="2" stroke-linecap="round"/>"##
-        case .open:
-            return ##"<ellipse cx="64" cy="62" rx="3.5" ry="3" fill="#7A2E36" stroke="\##(c.line)" stroke-width="1.2"/>"##
-        case .wavy:
-            return ##"<path d="M57 63 Q59.5 60.5 62 63 Q64.5 65.5 67 63 Q69.5 60.5 72 63" fill="none" stroke="\##(c.line)" stroke-width="2" stroke-linecap="round"/>"##
-        case .grin:
-            return ##"<path d="M58 60 Q64 68 70 60 Z" fill="#7A2E36" stroke="\##(c.line)" stroke-width="1.6" stroke-linejoin="round"/>"##
-        }
     }
 }
 
@@ -220,7 +115,7 @@ enum Glimmer {
         BuiltinPet(
             id: "glimmer", englishName: "Glimmer", chineseName: "萤火虫",
             manifest: PetArt.manifest(L("A firefly whose tail light is the status light.", "尾巴的灯就是状态灯的萤火虫。")),
-            files: files
+            svgs: files
         )
     }
 
@@ -335,7 +230,7 @@ enum Inko {
         BuiltinPet(
             id: "inko", englishName: "Inko", chineseName: "小章鱼",
             manifest: PetArt.manifest(L("A small octopus with an arm for every job.", "几条腿同时干几件事的小章鱼。")),
-            files: files
+            svgs: files
         )
     }
 
@@ -447,7 +342,7 @@ enum Beep {
             id: "beep", englishName: "Beep", chineseName: "小机器人",
             manifest: PetArt.manifest(L("A little robot: the antenna light is the status, the screen is its face.",
                                         "小机器人：天线灯是状态，屏幕是表情。")),
-            files: files
+            svgs: files
         )
     }
 

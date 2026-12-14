@@ -9,8 +9,22 @@ public struct BuiltinPet: Sendable, Equatable {
     public let englishName: String
     public let chineseName: String
     public let manifest: PetManifest
-    /// File name → SVG text.
-    public let files: [String: String]
+    /// File name → contents: SVG text or PNG bytes.
+    public let files: [String: Data]
+
+    public init(id: String, englishName: String, chineseName: String, manifest: PetManifest, files: [String: Data]) {
+        self.id = id
+        self.englishName = englishName
+        self.chineseName = chineseName
+        self.manifest = manifest
+        self.files = files
+    }
+
+    /// A pet drawn as SVG: file name → SVG text.
+    public init(id: String, englishName: String, chineseName: String, manifest: PetManifest, svgs: [String: String]) {
+        self.init(id: id, englishName: englishName, chineseName: chineseName, manifest: manifest,
+                  files: svgs.mapValues { Data($0.utf8) })
+    }
 
     public var displayName: String { L(englishName, chineseName) }
 
@@ -31,7 +45,7 @@ public enum BuiltinPets {
     public static var orangeCat: BuiltinPet {
         BuiltinPet(
             id: "orange-cat", englishName: "Orange Cat", chineseName: "橘猫",
-            manifest: SampleCat.manifest, files: SampleCat.files
+            manifest: SampleCat.manifest, svgs: SampleCat.files
         )
     }
 
@@ -58,7 +72,7 @@ public enum BuiltinPets {
         do {
             for pet in all {
                 let folder = store.url(for: pet.id)
-                var wanted = pet.files.mapValues { Data($0.utf8) }
+                var wanted = pet.files
                 wanted["pet.json"] = pet.manifest.encoded()
                 try fm.createDirectory(at: folder, withIntermediateDirectories: true)
                 let present = Set((try? fm.contentsOfDirectory(atPath: folder.path)) ?? [])
@@ -121,8 +135,8 @@ public enum BuiltinPets {
         let present = Set((try? fm.contentsOfDirectory(atPath: folder.path)) ?? [])
             .subtracting(["pet.json", ".DS_Store"])
         guard present == Set(pet.files.keys) else { return false }
-        return pet.files.allSatisfy { file, svg in
-            fm.contents(atPath: folder.appendingPathComponent(file).path) == Data(svg.utf8)
+        return pet.files.allSatisfy { file, data in
+            fm.contents(atPath: folder.appendingPathComponent(file).path) == data
         }
     }
 }

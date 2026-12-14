@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import Testing
 @testable import RexLightsCore
 
@@ -50,7 +51,7 @@ struct BuiltinPetTests {
         _ = try BuiltinPets.install(at: root)
         #expect(!FileManager.default.fileExists(atPath: folder.appendingPathComponent("stray.svg").path))
         #expect(FileManager.default.contents(atPath: folder.appendingPathComponent("failed.svg").path)
-            == Data(BuiltinPets.orangeCat.files["failed.svg"]!.utf8))
+            == BuiltinPets.orangeCat.files["failed.svg"])
     }
 
     @Test func untouchedCopyInPetsFolderIsArchived() throws {
@@ -62,7 +63,7 @@ struct BuiltinPetTests {
         var manifest = cat.manifest
         manifest.description = "something else"
         try manifest.encoded().write(to: folder.appendingPathComponent("pet.json"))
-        for (file, svg) in cat.files { try Data(svg.utf8).write(to: folder.appendingPathComponent(file)) }
+        for (file, data) in cat.files { try data.write(to: folder.appendingPathComponent(file)) }
 
         let moved = BuiltinPets.retireCopies(in: store)
         #expect(moved == ["橘猫": cat.id])
@@ -77,7 +78,7 @@ struct BuiltinPetTests {
         let folder = store.url(for: "Orange Cat")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try cat.manifest.encoded().write(to: folder.appendingPathComponent("pet.json"))
-        for (file, svg) in cat.files { try Data(svg.utf8).write(to: folder.appendingPathComponent(file)) }
+        for (file, data) in cat.files { try data.write(to: folder.appendingPathComponent(file)) }
         try Data("<svg xmlns=\"http://www.w3.org/2000/svg\"/>".utf8).write(to: folder.appendingPathComponent("happy-1.svg"))
 
         let moved = BuiltinPets.retireCopies(in: store)
@@ -105,15 +106,35 @@ struct BuiltinPetArtTests {
             for key in PetMoodKey.allCases {
                 #expect(pet.manifest.resolve(key)?.isFallback == false, "\(pet.id) draws \(key)")
             }
-            for (file, svg) in pet.files {
+            for (file, data) in pet.files {
+                if file.hasSuffix(".png") {
+                    // Sharp at the pet's size on a Retina screen, and square.
+                    let image = CGImageSourceCreateWithData(data as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
+                    #expect(image != nil, "\(pet.id)/\(file) is a PNG")
+                    #expect(image.map { $0.width == $0.height && Double($0.width) >= (pet.manifest.size ?? 80) * 2 } == true, "\(pet.id)/\(file) size")
+                    continue
+                }
+                #expect(file.hasSuffix(".svg"), "\(pet.id)/\(file)")
+                let svg = String(decoding: data, as: UTF8.self)
                 let check = XMLCheck()
-                let parser = XMLParser(data: Data(svg.utf8))
+                let parser = XMLParser(data: data)
                 parser.delegate = check
                 #expect(parser.parse(), "\(pet.id)/\(file) is well-formed: \(parser.parserError.map { "\($0)" } ?? "")")
                 #expect(check.root == "svg", "\(pet.id)/\(file)")
                 // macOS draws SVG text poorly; the pets use paths for letters.
                 #expect(!svg.contains("<text"), "\(pet.id)/\(file) has no <text>")
             }
+        }
+    }
+
+    @Test func embeddedRexyMatchesArtFolder() throws {
+        // scripts/embed-pet-art.sh writes RexyArt.swift from art/rexy; this catches a forgotten run.
+        let art = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("art/rexy", isDirectory: true)
+        let names = try FileManager.default.contentsOfDirectory(atPath: art.path).filter { $0.hasSuffix(".png") }
+        #expect(Set(names) == Set(BuiltinPets.rexy.files.keys))
+        for name in names {
+            #expect(FileManager.default.contents(atPath: art.appendingPathComponent(name).path) == BuiltinPets.rexy.files[name], "\(name)")
         }
     }
 
