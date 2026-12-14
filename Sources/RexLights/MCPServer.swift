@@ -10,9 +10,11 @@ import RexLightsCore
 @MainActor
 final class MCPServer {
     private let store = PetPackStore()
-    /// The packs that ship with the app, as shipped (written on first use).
+    /// The packs that ship with the app. The app writes them at launch; this
+    /// only fills in ones that are missing, so a server left running from an
+    /// older build doesn't put back old art after an update.
     private lazy var builtinStore: PetPackStore =
-        (try? BuiltinPets.install()) ?? PetPackStore(root: BuiltinPets.defaultRoot, checksNames: false)
+        (try? BuiltinPets.install(overwrite: false)) ?? PetPackStore(root: BuiltinPets.defaultRoot, checksNames: false)
     private static let protocolVersions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 
     func run() {

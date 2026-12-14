@@ -54,6 +54,18 @@ struct BuiltinPetTests {
             == BuiltinPets.orangeCat.files["failed.svg"])
     }
 
+    @Test func installWithoutOverwriteOnlyFillsInMissingPacks() throws {
+        let root = tempDir()
+        let store = try BuiltinPets.install(at: root)
+        // What a newer build wrote stays; a pack that isn't there yet is written.
+        let folder = store.url(for: BuiltinPets.orangeCat.id)
+        try Data("newer".utf8).write(to: folder.appendingPathComponent("failed.svg"))
+        try FileManager.default.removeItem(at: store.url(for: BuiltinPets.rexy.id))
+        _ = try BuiltinPets.install(at: root, overwrite: false)
+        #expect(FileManager.default.contents(atPath: folder.appendingPathComponent("failed.svg").path) == Data("newer".utf8))
+        #expect(Set(store.fileNames(BuiltinPets.rexy.id)) == Set(BuiltinPets.rexy.files.keys))
+    }
+
     @Test func untouchedCopyInPetsFolderIsArchived() throws {
         let store = PetPackStore(root: tempDir())
         let cat = BuiltinPets.orangeCat

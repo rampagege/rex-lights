@@ -65,13 +65,19 @@ public enum BuiltinPets {
 
     /// Writes every built-in pack to `root` as shipped: missing or changed
     /// files are written, anything else in its folder is removed.
+    ///
+    /// With `overwrite` false, only packs that aren't there yet are written.
+    /// The app installs at launch and owns these folders; the MCP server
+    /// passes false, because one started by an older build can keep running
+    /// after an update and must not put back an older look.
     @discardableResult
-    public static func install(at root: URL = defaultRoot) throws -> PetPackStore {
+    public static func install(at root: URL = defaultRoot, overwrite: Bool = true) throws -> PetPackStore {
         let store = PetPackStore(root: root, checksNames: false)
         let fm = FileManager.default
         do {
             for pet in all {
                 let folder = store.url(for: pet.id)
+                if !overwrite, fm.fileExists(atPath: folder.appendingPathComponent("pet.json").path) { continue }
                 var wanted = pet.files
                 wanted["pet.json"] = pet.manifest.encoded()
                 try fm.createDirectory(at: folder, withIntermediateDirectories: true)
