@@ -7,7 +7,7 @@
 
 [English](README.md) · **简体中文**
 
-**不用切窗口，就知道你的 AI 编程 agent 在干什么。** macOS 悬浮灯条 + 菜单栏图标 + 桌面宠物，实时显示 [Rex](https://www.superlogical.com/rex) 里每个 agent（Claude Code、Codex，或任何上报状态的程序）是在工作、等你确认、已完成还是出错了。鼠标移到一颗灯上就能看到它的终端画面，不用切窗口，直接在那里点选项回答。Rex 连接的其他机器上的 agent 也会显示。
+**不用切窗口，就知道你的 AI 编程 agent 在干什么。** macOS 悬浮灯条 + 菜单栏图标 + 桌面宠物，实时显示 [Rex](https://www.superlogical.com/rex) 里每个 agent（Claude Code、Codex，或任何上报状态的程序）是在工作、等你确认、已完成还是出错了。鼠标移到一颗灯上就能看到它的终端画面，直接在那里点选项回答。Rex 连接的其他机器上的 agent 也会显示。
 
 > 非官方的配套工具，不是 Rex 的开发商 Superlogical 做的，与其无关。
 
