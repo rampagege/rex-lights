@@ -57,9 +57,22 @@
 
 需要 macOS 14 以上，并先装好 [Rex](https://www.superlogical.com/rex)。
 
+**终端一键安装：**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/rampagege/rex-lights/main/scripts/install.sh | sh
+```
+
+脚本会从 [Releases](https://github.com/rampagege/rex-lights/releases) 下载最新的 `RexLights-<版本>.zip`，校验 bundle ID、版本号与签名，将 `Rex Lights.app` 安装到 `/Applications`（无写权限时装到 `~/Applications`），清除隔离标记并启动。
+
+**手动安装：**
+
 从 [Releases](https://github.com/rampagege/rex-lights/releases) 下载 `RexLights-<版本>.zip`，解压后把 `Rex Lights.app` 拖进「应用程序」。
 app 用的是自签名证书（没有 Apple 公证），第一次打开会被拦下：点「完成」，到 **系统设置 → 隐私与安全性**，往下拉点「仍要打开」，输密码确认；之后就不再问。（macOS 15 起「右键 → 打开」已经绕不过去了。）
 也可以在终端里去掉隔离标记再打开：`xattr -dr com.apple.quarantine "/Applications/Rex Lights.app"`。
+
+**在 Rex 中开启 Remote Control：**
+
 然后在 Rex 里打开 **设置 → General**，把 **Remote Control** 打开（默认是关的）。点一颗灯会让 Rex 切到那个 agent 所在的会话，这个操作 Rex 只在 Remote Control 打开时才接受；没开的话点了只会把 Rex 调到前台，Rex Lights 会在鼠标旁边提示，并给一个按钮直接打开这一页设置。
 
 之后的版本 app 会自己检查（设置 → 通用 → 更新，默认开）。有新版时菜单最上面出现「更新到 … 并重启…」，设置 → 通用 里能看到更新说明。下载的安装包要通过发布密钥的签名校验、是 Rex Lights 本身、版本号对得上、代码签名有效，才会在退出后替换并重新打开。
@@ -174,7 +187,7 @@ defaults write dev.rexlights.RexLights rexPath /path/to/rex
 ```
 Sources/RexLightsCore/   纯逻辑，有测试：事件/快照解析、状态模型、灯色策略、终端画面 HTML 解析、确认框识别、宠物包格式与存储、内置宠物（OriginalPets.swift、SampleCat.swift）、演示脚本（DemoScript.swift）
 Sources/RexLights/       App：CLI 封装、AgentMonitor、灯条 + 字幕（CALayer）、宠物（CALayer，含皮肤与热加载）、MCP server、悬停列表、画面预览与总览、设置（SwiftUI）、菜单栏
-scripts/                 打包、发布、MCP 冒烟测试、录制 README 图片
+scripts/                 安装、打包、发布、MCP 冒烟测试、录制 README 图片
 ```
 
 文案都在代码里成对写（`L("English", "中文")`），测试时可用 `REXLIGHTS_LANG=en|zh` 强制语言。

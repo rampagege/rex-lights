@@ -58,10 +58,23 @@ The app follows the system language: Chinese on a Chinese system, English otherw
 
 You need macOS 14 or later and [Rex](https://www.superlogical.com/rex).
 
+**One-line install (Terminal):**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/rampagege/rex-lights/main/scripts/install.sh | sh
+```
+
+The script downloads the latest `RexLights-<version>.zip` from [Releases](https://github.com/rampagege/rex-lights/releases), verifies its bundle identifier, version and signature, installs `Rex Lights.app` into `/Applications` (or `~/Applications` if `/Applications` isn't writable), clears any quarantine flag and opens it.
+
+**Manual install:**
+
 1. Download `RexLights-<version>.zip` from [Releases](https://github.com/rampagege/rex-lights/releases), unzip it and drag `Rex Lights.app` into Applications.
 2. The app has a self-signed certificate (it isn't notarized by Apple), so macOS stops the first launch. Click **Done**, open **System Settings → Privacy & Security**, scroll down, click **Open Anyway** and enter your password. It won't ask again.
    Since macOS 15, Control-click → Open no longer gets past this. You can also clear the quarantine flag in Terminal first: `xattr -dr com.apple.quarantine "/Applications/Rex Lights.app"`.
-3. In Rex, open **Settings → General** and turn on **Remote Control** (it's off by default). Clicking a light switches Rex to that agent's session, and Rex only takes that from other apps with Remote Control on. Without it a click just brings Rex to the front, and Rex Lights shows a hint by the pointer with a button that opens the setting.
+
+**Enable Remote Control in Rex:**
+
+In Rex, open **Settings → General** and turn on **Remote Control** (it's off by default). Clicking a light switches Rex to that agent's session, and Rex only takes that from other apps with Remote Control on. Without it a click just brings Rex to the front, and Rex Lights shows a hint by the pointer with a button that opens the setting.
 
 **Updates.** The app checks GitHub Releases by itself (Settings → General → Updates, on by default). When a new version is out, **Update to … and Relaunch** appears at the top of its menu, and Settings → General shows the release notes. An update is installed only if it carries a valid signature from the release key, is Rex Lights itself at the advertised version and passes the code signature check; the app then swaps itself out and opens again.
 
@@ -173,7 +186,7 @@ Sources/RexLightsCore/   Logic, with tests: event and snapshot parsing, the stat
 Sources/RexLights/       The app: rex CLI wrapper, AgentMonitor, light bar and caption (CALayer), pet (CALayer,
                          skins and hot reload), MCP server, hover list, screen previews and overview,
                          Settings (SwiftUI), menu bar
-scripts/                 Building, releasing, the MCP smoke test, recording the README's pictures
+scripts/                 Installing, building, releasing, the MCP smoke test, recording the README's pictures
 ```
 
 Text is written in pairs in the code (`L("English", "中文")`); `REXLIGHTS_LANG=en|zh` forces a language for tests.
