@@ -125,12 +125,27 @@ public enum RexEvent: Sendable, Equatable {
     case ignored
 }
 
+/// An ID from a Rex server is only meaningful on that host.
+public struct RexKey: Hashable, Sendable {
+    public let host: String?
+    public let id: String
+
+    public init(host: String?, id: String) {
+        self.host = host
+        self.id = id
+    }
+}
+
 /// One light: a terminal and the status records it holds. `RexModel` makes
 /// one per record; `oneLightPerPane` folds a terminal's records into one.
 public struct Agent: Identifiable, Sendable, Equatable {
     /// The terminal, unique across hosts: an agent on another machine carries
     /// its host. The same whichever record leads the light.
     public var id: String { (host.map { "\($0)/" } ?? "") + blockID }
+    public var sessionKey: RexKey { RexKey(host: host, id: sessionID) }
+    public var windowKey: RexKey? { windowID.map { RexKey(host: host, id: $0) } }
+    public var paneKey: RexKey { RexKey(host: host, id: blockID) }
+
     /// The Rex host it runs on, as `rex hosts` labels it; nil for this Mac.
     public var host: String?
     public var sessionID: String

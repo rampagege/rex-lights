@@ -35,7 +35,7 @@ Each part can be turned off in Settings.
 - **Desktop pet**: its mood follows the most urgent state: sleeping, working, hopping with a "!", failed, happy, offline. Click it to jump to the agent that needs you most. Built in are Rexy (the default), Orange Cat, Glimmer, Inko, Beep and Glowblob, and you can [make your own](#custom-pets).
 - **Screen previews**: hover a light to see the agent's terminal; when it asks for approval, its numbered options become buttons.
 - **Overview**: the grid button or ⌥` shows every agent's screen at once, like a wall of camera feeds.
-- **Keyboard**: on a preview with a prompt, 1–9 answer; in the overview, Tab filters by state, arrows pick a screen, Return jumps, 1–9 answer; ⌥⇧` jumps to the agent that needs you (again for the next one).
+- **Keyboard**: optionally enable 1–9 on hover in Settings → Screen Previews. In the overview, Tab filters by state, arrows pick a screen, Return jumps, 1–9 answer; ⌥⇧` jumps to the agent that needs you (again for the next one).
 
 <table>
   <tr>
@@ -68,10 +68,12 @@ You need macOS 14 or later and [Rex](https://www.superlogical.com/rex).
 ## Using it
 
 - **Hover a light** to see that agent's screen live (the bottom of its terminal) without switching to it. Cards show the project folder the agent works in.
-- **Hover the caption or the pet** for a list of agents with their title, session, tab, latest message and how long ago.
+- **Hover the caption or the pet** for a list grouped by session. Waiting and failed agents appear first. Rows show the project folder when available, otherwise the tab. The order stays fixed until you reopen the list.
+- **Settings → Sounds** lets you choose or mute each alert. If several arrive together, the first enabled sound plays in this order — needs you, failed (Basso by default), finished.
 - **Other machines**: agents on the machines Rex is connected to (`rex hosts`, say a Mac mini over Tailscale) show up too, with the machine after the session name ("quiet-sierra · mac-mini"). Previews, answers and jumps go to that machine. A machine that can't be reached just drops its lights for the moment.
 - **The caption** starts hidden. Hover the bar and a › appears after the lights; click it to show the caption, and the ‹ in the same place hides it again (the same switch as Settings → Light Bar → Show Captions).
 - **The grid button** at the right end of the bar, **⌥`**, or **All Agents' Screens…** in the menu opens a full-screen overview, like a wall of camera feeds: every agent one tile of the same size, labelled with its session and tab, the ones that need you first (amber outline, answers over the bottom of the tile), then failed ones. The tiles are as big as fit on one screen, over frosted glass. The buttons at the top (or Tab) show only agents in one state: needs you, working, idle and so on. Esc or ⌥` closes it.
+- In **Settings → Screen Previews**, the overview and jump actions each have a **Global shortcut**. Click **Record…**, then press a key with ⌘, ⌥ or ⌃. You can add ⇧. Esc cancels. Choose a preset or Off from the menu, or click Reset to restore the default. If a combination conflicts with the other action or macOS rejects it, your previous setting is kept.
 - **Click** a light, a row in the list or a screen to jump to that pane in Rex.
 - **Drag** the bar or pet anywhere; the position is remembered. A bar near the left or right edge of a screen grows inward.
 - **Right-click** the bar or pet, or click the menu bar icon, for quick switches, Mark All as Seen and Settings… (⌘,).
@@ -79,7 +81,8 @@ You need macOS 14 or later and [Rex](https://www.superlogical.com/rex).
 **Answering from a preview** (Settings → Screen Previews; can be turned off):
 
 - When an agent is waiting for you (`blocked`), the numbered options at the bottom of its screen (Claude Code's "Do you want to proceed? ❯ 1. Yes …", Codex's approval box) become buttons. Click one to choose it.
-- With the pointer on the preview, 1–9 pick an option too (those keys are taken only while it's there); in the overview, pick a screen with the arrows and press 1–9.
+- In the overview, pick a screen with the arrows and press 1–9. A message shows which option was sent or why it couldn't be sent.
+- **Global number keys on hover are off by default.** Enable them in Settings → Screen Previews. After you hover over the same prompt preview for at least half a second, the corresponding number keys answer the prompt even while you're typing in another app. Move the pointer away to release them.
 - With no options there's a reply box instead; Return sends the line to the agent.
 - Safety: only a numbered list with a cursor (❯ or ›) right at the bottom of the screen counts. The screen is read again before anything is sent, and nothing is sent if the prompt changed. The cursor is moved with the arrow keys and checked once more to be on the option you clicked before Return is pressed.
 - Screens are read once a second, only while a preview is open, and kept in memory only, never on disk.

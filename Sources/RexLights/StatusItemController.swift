@@ -85,7 +85,7 @@ struct MenuBuilder {
         })
         // Only fresh results (green / red) can be marked; say how many, and
         // grey the item out when there's nothing to do.
-        let unseen = monitor.count(.finished) + monitor.count(.failed)
+        let unseen = monitor.agents.count { monitor.signal(for: $0).isUnseenResult }
         let markAll = ActionMenuItem(
             unseen > 0 ? L("Mark All as Seen (\(unseen))", "全部标为已看（\(unseen)）") : L("Mark All as Seen", "全部标为已看"),
             handler: { [monitor] in monitor.acknowledgeAll() }

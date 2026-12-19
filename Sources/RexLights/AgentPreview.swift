@@ -60,6 +60,79 @@ extension Agent {
     var answerIdentity: [String] { [id, recordID] }
 }
 
+/// Keep keyboard feedback on the open surface even if the answered card
+/// leaves the current filter.
+@MainActor
+@Observable
+final class AnswerFeedback {
+    private(set) var note: (text: String, color: Color)?
+    @ObservationIgnored private var noteTask: Task<Void, Never>?
+    @ObservationIgnored private(set) var sending = false
+
+    func answer(_ index: Int, agent: Agent, prompt: ChoicePrompt, owner: Int?, feed: ScreenFeed) {
+        guard !sending else {
+            flash(L("Still sending the previous answer. Try again shortly.", "上一个回答仍在发送，请稍后再试。"))
+            return
+        }
+        sending = true
+        noteTask?.cancel()
+        let prefix = "\(agent.title) · \(index + 1) · "
+        note = (prefix + L("Sending…", "发送中…"), .primary)
+        Task {
+            let result = await feed.choose(index, of: prompt, agent: agent, owner: owner)
+            sending = false
+            show(result, prefix: prefix)
+        }
+    }
+
+    func show(_ result: ScreenFeed.SendResult, prefix: String = "") {
+        let message: (String, Color)
+        switch result {
+        case .sent:
+            message = (L("Sent", "已发送"), Palette.color(.finished))
+        case .changed:
+            message = (L("The screen changed, so nothing was sent. Look again.", "画面变了，没有发送。再看一眼。"), Palette.color(.needsYou))
+        case .agentNotInFront:
+            message = (L("The agent isn't in front in this terminal any more; nothing was sent.", "这个终端前台已经不是 agent，没有发送。"), Palette.color(.needsYou))
+        case .typedOnly:
+            message = (L("Typed, but Enter wasn't pressed: the screen didn't show the text in the agent's input. Jump over to check.",
+                      "字已经打进去了，但没按回车：画面上没看到它进了 agent 的输入框。跳过去看一下。"), Palette.color(.needsYou))
+        case let .failed(reason):
+            message = (L("Couldn't send: \(reason)", "发送失败：\(reason)"), Palette.color(.failed))
+        }
+        flash(prefix + message.0, message.1)
+    }
+
+    /// Shows `text` for a few seconds.
+    func flash(_ text: String, _ color: Color = .secondary) {
+        note = (text, color)
+        noteTask?.cancel()
+        noteTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(4))
+            if !Task.isCancelled { self?.note = nil }
+        }
+    }
+}
+
+struct KeyboardNotice: View {
+    let feedback: AnswerFeedback
+
+    var body: some View {
+        if let note = feedback.note {
+            Text(note.text)
+                .font(.callout.weight(.medium))
+                .foregroundStyle(note.color)
+                .lineLimit(3)
+                .truncationMode(.middle)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+                .padding(12)
+                .allowsHitTesting(false)
+        }
+    }
+}
+
 /// The options of a prompt the agent is waiting on, or a reply field.
 /// Everything typed goes through `ScreenFeed`, which checks the screen first.
 struct AgentAnswerArea: View {
@@ -83,8 +156,7 @@ struct AgentAnswerArea: View {
     /// False for a moment after the buttons appear or the prompt changes,
     /// so a click aimed at what was there before doesn't land on them.
     @State private var armed = false
-    @State private var note: (text: String, color: Color)?
-    @State private var noteTask: Task<Void, Never>?
+    @State private var feedback = AnswerFeedback()
     @FocusState private var replyFocused: Bool
     /// The process a draft is written for: the one in front when typing
     /// began. Another agent can take the pane over under the same record.
@@ -123,7 +195,7 @@ struct AgentAnswerArea: View {
             } else if screen != nil {
                 replyField
             }
-            if let note {
+            if let note = feedback.note {
                 Text(note.text)
                     .font(.caption)
                     .foregroundStyle(note.color)
@@ -138,7 +210,7 @@ struct AgentAnswerArea: View {
             // A new process in front: the draft was meant for the one before.
             guard let draftOwner, let now, now != draftOwner else { return }
             reply = ""
-            flash(L("Another agent took over this terminal, so your draft was cleared.",
+            feedback.flash(L("Another agent took over this terminal, so your draft was cleared.",
                     "这个终端换了一个 agent，草稿已清空。"), Palette.color(.needsYou))
         }
         .task(id: "\(prompt?.identity ?? "")#\(layoutVersion)") {
@@ -222,7 +294,7 @@ struct AgentAnswerArea: View {
         Task {
             let result = await feed.choose(index, of: prompt, agent: agent, owner: owner)
             busy = false
-            show(result)
+            feedback.show(result)
         }
     }
 
@@ -262,36 +334,10 @@ struct AgentAnswerArea: View {
             let result = await feed.reply(text, agent: agent, owner: draftOwner ?? owner)
             busy = false
             if result == .sent { reply = "" }
-            show(result)
+            feedback.show(result)
         }
     }
 
-    private func show(_ result: ScreenFeed.SendResult) {
-        switch result {
-        case .sent:
-            note = (L("Sent", "已发送"), Palette.color(.finished))
-        case .changed:
-            note = (L("The screen changed, so nothing was sent. Look again.", "画面变了，没有发送。再看一眼。"), Palette.color(.needsYou))
-        case .agentNotInFront:
-            note = (L("The agent isn't in front in this terminal any more; nothing was sent.", "这个终端前台已经不是 agent，没有发送。"), Palette.color(.needsYou))
-        case .typedOnly:
-            note = (L("Typed, but Enter wasn't pressed: the screen didn't show the text in the agent's input. Jump over to check.",
-                      "字已经打进去了，但没按回车：画面上没看到它进了 agent 的输入框。跳过去看一下。"), Palette.color(.needsYou))
-        case let .failed(message):
-            note = (L("Couldn't send: \(message)", "发送失败：\(message)"), Palette.color(.failed))
-        }
-        flash(nil)
-    }
-
-    /// Shows `text` (or the note already set) for a few seconds.
-    private func flash(_ text: String?, _ color: Color = .secondary) {
-        if let text { note = (text, color) }
-        noteTask?.cancel()
-        noteTask = Task {
-            try? await Task.sleep(for: .seconds(4))
-            if !Task.isCancelled { note = nil }
-        }
-    }
 }
 
 // MARK: - Preview card (hovering a light)
@@ -330,7 +376,7 @@ struct AgentPreviewCard: View {
 
     private func card(_ agent: Agent) -> some View {
         let signal = monitor.signal(for: agent)
-        let screen = feed.screens[agent.blockID]
+        let screen = feed.screens[agent.paneKey]
         return VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {

@@ -50,7 +50,7 @@ struct SettingsView: View {
     @AppStorage("settingsTab") private var storedTab: SettingsTab = .general
     /// Pins a tab (for preview renders); otherwise the last one used.
     private let pinnedTab: SettingsTab?
-    @State private var copiedMCP = false
+    @State private var copiedMCP: UUID?
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginError: String?
     @State private var availableSounds = Sounds.Available()
@@ -101,6 +101,16 @@ struct SettingsView: View {
         .background(Color(nsColor: .windowBackgroundColor))
         .id(settings.language)
         .frame(width: Self.size.width, height: Self.size.height)
+        .onAppear { launchAtLogin = SMAppService.mainApp.status == .enabled }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+            // The settings window is reused, and System Settings can change this while we're away.
+            launchAtLogin = SMAppService.mainApp.status == .enabled
+        }
+        .task(id: copiedMCP) {
+            guard copiedMCP != nil else { return }
+            try? await Task.sleep(for: .seconds(3))
+            if !Task.isCancelled { copiedMCP = nil }
+        }
     }
 
     // MARK: Sidebar
@@ -274,12 +284,13 @@ struct SettingsView: View {
     @ViewBuilder private var soundsPane: some View {
         Section {
             soundRow(L("When an agent needs you", "agent 需要你时"), selection: $settings.neededSound)
+            soundRow(L("When an agent fails", "agent 出错时"), selection: $settings.failedSound)
             soundRow(L("When an agent finishes", "agent 完成时"), selection: $settings.finishedSound)
         } footer: {
             VStack(alignment: .leading, spacing: 10) {
                 footer(L(
-                    "Picking a sound plays it. Sounds you put in ~/Library/Sounds (.aiff, .wav, .caf, .mp3, .m4a) are listed after the built-in ones. At most one sound every three seconds; when both happen at once, the one for needing you plays.",
-                    "选中一个声音会先播放一遍。放进 ~/Library/Sounds 的声音（.aiff、.wav、.caf、.mp3、.m4a）排在系统声音后面。三秒内最多响一次；两件事同时发生时，播放「需要你」的那个。"
+                    "Picking a sound plays it. Sounds you put in ~/Library/Sounds (.aiff, .wav, .caf, .mp3, .m4a) are listed after the built-in ones. At most one sound every three seconds; when alerts coincide, the first enabled sound wins (needs you, failed, finished).",
+                    "选中一个声音会先播放一遍。放进 ~/Library/Sounds 的声音（.aiff、.wav、.caf、.mp3、.m4a）排在系统声音后面。三秒内最多响一次。同时发生时，按「需要你」「出错」「完成」的顺序播放第一个已开启的声音。"
                 ))
                 Button(L("Open Sounds Folder", "打开声音文件夹")) { Sounds.openUserFolder() }
             }
@@ -344,23 +355,20 @@ struct SettingsView: View {
                 }
             }
             .disabled(!settings.hoverPreview)
+            Toggle(L("Use global 1–9 keys to answer on hover", "悬停时使用全局数字键 1–9 回答"), isOn: $settings.hoverDigitKeys)
+                .disabled(!settings.hoverPreview || !settings.allowAnswers)
         } header: {
             Text(L("Hovering a light", "悬停灯珠"))
         } footer: {
             footer(L(
-                "With the pointer on a preview that shows a prompt, 1–9 pick that option (while it's there, those keys don't type elsewhere).",
-                "鼠标停在显示确认框的预览上时，按 1–9 选对应的选项（这期间这几个数字键不会打到别的地方）。"
+                "Off by default. When enabled, after half a second over a prompt preview, its number keys answer the prompt instead of typing in other apps.",
+                "默认关闭。开启后，鼠标停在显示确认框的预览上半秒，对应数字键会选择选项，其他应用将收不到这些按键。"
             ))
         }
 
         Section {
             Toggle(L("Button on the light bar", "灯条上的按钮"), isOn: $settings.overviewButton)
-            Picker(L("Shortcut", "快捷键"), selection: $settings.overviewShortcut) {
-                ForEach(OverviewShortcut.allCases) { Text($0.label).tag($0) }
-            }
-            if let problem = settings.shortcutProblem {
-                Text(problem).font(.caption).foregroundStyle(.red)
-            }
+            ShortcutRow(settings: settings, action: .overview)
         } header: {
             Text(L("Every agent's screen", "所有 agent 的画面"))
         } footer: {
@@ -371,12 +379,7 @@ struct SettingsView: View {
         }
 
         Section {
-            Picker(L("Shortcut", "快捷键"), selection: $settings.jumpShortcut) {
-                ForEach(JumpShortcut.allCases) { Text($0.label).tag($0) }
-            }
-            if let problem = settings.jumpShortcutProblem {
-                Text(problem).font(.caption).foregroundStyle(.red)
-            }
+            ShortcutRow(settings: settings, action: .jump)
         } header: {
             Text(L("Go to the agent that needs you", "跳到需要你的 agent"))
         } footer: {
@@ -476,10 +479,9 @@ struct SettingsView: View {
         Section {
             HStack {
                 Button(L("Open Pets Folder", "打开宠物文件夹")) { library.openFolder() }
-                Button(copiedMCP ? L("Copied — paste it in Terminal", "已复制，粘到终端运行") : L("Copy MCP Install Command", "复制 MCP 安装命令")) {
+                Button(copiedMCP != nil ? L("Copied — paste it in Terminal", "已复制，粘到终端运行") : L("Copy MCP Install Command", "复制 MCP 安装命令")) {
                     NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(library.mcpCommand, forType: .string)
-                    copiedMCP = true
+                    copiedMCP = NSPasteboard.general.setString(library.mcpCommand, forType: .string) ? UUID() : nil
                 }
                 .help(library.mcpCommand)
             }

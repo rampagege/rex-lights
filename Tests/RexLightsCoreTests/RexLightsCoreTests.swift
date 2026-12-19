@@ -351,14 +351,22 @@ struct SeenTests {
             agent("c", window: "w2", .done),
             agent("d", window: "w1", .error),
         ]
-        let seen = SeenRules.seen(agents: agents, visibleWindowID: "w1", rexIsFrontmost: true)
+        let seen = SeenRules.seen(agents: agents, visibleWindow: RexKey(host: nil, id: "w1"), rexIsFrontmost: true)
         #expect(seen.map(\.blockID) == ["a", "d"])
+    }
+
+    @Test func visibleWindowIncludesHost() {
+        let local = agent("a", window: "w1", .done)
+        var other = local
+        other.host = "other"
+        let seen = SeenRules.seen(agents: [local, other], visibleWindow: other.windowKey, rexIsFrontmost: true)
+        #expect(seen == [other])
     }
 
     @Test func nothingIsSeenWhenRexIsBehindOrTabUnknown() {
         let agents = [agent("a", window: "w1", .done)]
-        #expect(SeenRules.seen(agents: agents, visibleWindowID: "w1", rexIsFrontmost: false).isEmpty)
-        #expect(SeenRules.seen(agents: agents, visibleWindowID: nil, rexIsFrontmost: true).isEmpty)
+        #expect(SeenRules.seen(agents: agents, visibleWindow: RexKey(host: nil, id: "w1"), rexIsFrontmost: false).isEmpty)
+        #expect(SeenRules.seen(agents: agents, visibleWindow: nil, rexIsFrontmost: true).isEmpty)
     }
 }
 
@@ -538,5 +546,22 @@ struct HostTests {
         #expect(local != remote)
         #expect(remote.isValid)
         #expect(!ScreenTarget(sessionID: "session:01a2", blockID: "block:01a2", host: "bad\nhost").isValid)
+    }
+}
+
+@Suite("Alert priority")
+struct AlertPriorityTests {
+    @Test func firstLiveErrorCanAlertEvenWithoutAWorkingEvent() {
+        #expect(SoundList.alert(previous: [:], current: ["a": .failed], needed: "A", failed: "B", finished: "C") == "B")
+        #expect(SoundList.alert(previous: [:], current: ["a": .finished], needed: "A", failed: "B", finished: "C") == nil)
+    }
+
+    @Test func onlyFirstEnabledTransitionPlays() {
+        let previous: [String: Signal] = ["a": .working, "b": .working, "c": .working]
+        let current: [String: Signal] = ["a": .needsYou, "b": .failed, "c": .finished]
+        #expect(SoundList.alert(previous: previous, current: current, needed: "A", failed: "B", finished: "C") == "A")
+        #expect(SoundList.alert(previous: previous, current: current, needed: "", failed: "B", finished: "C") == "B")
+        #expect(SoundList.alert(previous: previous, current: current, needed: "", failed: "", finished: "C") == "C")
+        #expect(SoundList.alert(previous: current, current: current, needed: "A", failed: "B", finished: "C") == nil)
     }
 }

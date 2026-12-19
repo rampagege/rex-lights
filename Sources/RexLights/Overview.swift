@@ -15,8 +15,6 @@ final class OverviewController {
     private let settings: AppSettings
     private let feed: ScreenFeed
     private var panel: OverviewPanel?
-    private let hotKey = GlobalHotKey(id: 1)
-    private var registered: OverviewShortcut?
     private let selection = OverviewSelection()
     private var order: [String] = []
     private var keyMonitor: Any?
@@ -25,29 +23,7 @@ final class OverviewController {
         self.monitor = monitor
         self.settings = settings
         self.feed = feed
-        hotKey.action = { [weak self] in self?.toggle() }
-        applyHotKey()
-    }
-
-    /// Registers the shortcut picked in Settings; says so in Settings when
-    /// another app already has it. One that failed is tried again on the
-    /// next settings change: the other app may have let go of it.
-    func applyHotKey() {
-        let wanted = settings.overviewShortcut
-        guard wanted != registered else { return }
-        hotKey.unregister()
-        registered = nil
-        guard let key = wanted.key else {
-            registered = wanted
-            settings.shortcutProblem = nil
-            return
-        }
-        let status = hotKey.register(keyCode: key.code, modifiers: key.modifiers)
-        if status == noErr { registered = wanted }
-        settings.shortcutProblem = status == noErr ? nil : L(
-            "\(wanted.label) is taken by another app (error \(status)). Pick another one.",
-            "\(wanted.label) 被别的 app 占用了（错误 \(status)），换一个吧。"
-        )
+        settings.overviewKey.action = { [weak self] in self?.toggle() }
     }
 
     var isShown: Bool { panel?.isVisible ?? false }
@@ -67,7 +43,8 @@ final class OverviewController {
         panel.onCancel = { [weak self] in self?.close() }
         // Switching to another app (⌘Tab, a click elsewhere) puts it away.
         panel.onResignKey = { [weak self] in self?.close() }
-        order = OverviewView.urgencyOrder(monitor)
+        selection.feedback = AnswerFeedback()
+        order = monitor.urgencyOrder()
         selection.filter = settings.overviewFilter
         // The most urgent visible card is picked to start with.
         selection.agentID = OverviewView.shown(monitor, order: order, filter: selection.filter).first?.id
@@ -173,16 +150,24 @@ extension OverviewController {
     }
 
     private func answer(_ index: Int) {
-        guard settings.allowAnswers, let agent = selectedAgent, agent.state == .blocked,
-              let screen = feed.screens[agent.blockID], let prompt = ChoicePrompt.detect(in: screen.texts),
-              prompt.options.indices.contains(index)
-        else {
-            NSSound.beep()
+        let feedback = selection.feedback
+        guard settings.allowAnswers else {
+            feedback.flash(L("Answering is off in Settings.", "设置中已关闭预览回答。"))
             return
         }
-        Task {
-            if await feed.choose(index, of: prompt, agent: agent, owner: screen.owners[agent.recordID]) != .sent { NSSound.beep() }
+        guard let agent = selectedAgent, agent.state == .blocked, let screen = feed.screens[agent.paneKey] else {
+            feedback.flash(L("Select a screen with a prompt.", "请选择有确认框的画面。"))
+            return
         }
+        guard screen.inFront(record: agent.recordID) else {
+            feedback.show(.agentNotInFront)
+            return
+        }
+        guard let prompt = ChoicePrompt.detect(in: screen.texts), prompt.options.indices.contains(index) else {
+            feedback.flash(L("No such option on this screen.", "当前画面没有这个选项。"))
+            return
+        }
+        feedback.answer(index, agent: agent, prompt: prompt, owner: screen.owners[agent.recordID], feed: feed)
     }
 }
 
@@ -190,6 +175,7 @@ extension OverviewController {
 @MainActor
 @Observable
 final class OverviewSelection {
+    var feedback = AnswerFeedback()
     var agentID: String?
     /// Only agents in this state; nil for all of them.
     var filter: Signal?
@@ -249,37 +235,12 @@ struct OverviewView: View {
 
     private static let hPad: CGFloat = 56
 
-    /// The bar's order, except that agents waiting on you come first, then
-    /// failed ones: they're why you opened it.
-    @MainActor
-    static func urgencyOrder(_ monitor: AgentMonitor) -> [String] {
-        func rank(_ agent: Agent) -> Int {
-            switch monitor.signal(for: agent) {
-            case .needsYou: return 0
-            case .failed: return 1
-            default: return 2
-            }
-        }
-        return monitor.agents.enumerated()
-            .sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }
-            .map(\.element.id)
-    }
-
-    /// The agents in `order`, ones that came later at the end (in the bar's order).
-    @MainActor
-    static func ordered(_ monitor: AgentMonitor, order: [String]) -> [Agent] {
-        let position = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
-        return monitor.agents.enumerated()
-            .sorted { (position[$0.element.id] ?? order.count + $0.offset, $0.offset) < (position[$1.element.id] ?? order.count + $1.offset, $1.offset) }
-            .map(\.element)
-    }
-
     private var agents: [Agent] { Self.shown(monitor, order: order, filter: selection.filter) }
 
     /// The agents in `order` that pass the filter.
     @MainActor
     static func shown(_ monitor: AgentMonitor, order: [String], filter: Signal?) -> [Agent] {
-        ordered(monitor, order: order).filter { filter == nil || monitor.signal(for: $0) == filter }
+        monitor.ordered(by: order).filter { filter == nil || monitor.signal(for: $0) == filter }
     }
 
     @MainActor
@@ -298,7 +259,7 @@ struct OverviewView: View {
     private var layoutKey: String {
         agents.map { agent in
             let options = agent.state == .blocked
-                ? (feed.screens[agent.blockID].flatMap { ChoicePrompt.detect(in: $0.texts) }?.options.count ?? -1)
+                ? (feed.screens[agent.paneKey].flatMap { ChoicePrompt.detect(in: $0.texts) }?.options.count ?? -1)
                 : 0
             return "\(agent.id):\(options)"
         }.joined(separator: ",")
@@ -373,6 +334,7 @@ struct OverviewView: View {
             .padding(.top, 52)
         }
         .frame(width: size.width, height: size.height, alignment: .top)
+        .overlay(alignment: .bottom) { KeyboardNotice(feedback: selection.feedback) }
         .environment(\.colorScheme, .dark)
         .watchingScreens(feed, targets)
         .onChange(of: layoutKey) { layoutVersion += 1 }
@@ -398,7 +360,7 @@ struct OverviewView: View {
             Spacer()
             HStack(spacing: 14) {
                 let shortcut = monitor.settings.overviewShortcut
-                Text(shortcut == .off
+                Text(shortcut == .off || monitor.settings.shortcutProblem != nil
                      ? L("Esc closes", "Esc 关闭")
                      : L("\(shortcut.label) or Esc closes", "\(shortcut.label) 或 Esc 关闭"))
                 Text(L("Tab filters · Arrows pick · Return jumps · 1–9 answer", "Tab 筛选 · 方向键选 · 回车跳过去 · 1–9 回答"))
@@ -445,7 +407,7 @@ struct OverviewView: View {
         OverviewCard(
             agent: agent,
             signal: monitor.signal(for: agent),
-            screen: feed.screens[agent.blockID],
+            screen: feed.screens[agent.paneKey],
             width: width,
             now: monitor.now,
             feed: feed,
@@ -564,68 +526,4 @@ struct OverviewCard: View {
         .shadow(color: signal == .needsYou ? Palette.color(.needsYou).opacity(0.25) : .black.opacity(0.35), radius: signal == .needsYou ? 10 : 14)
         .onHover { hovering = $0 }
     }
-}
-
-// MARK: - Global hot key
-
-/// A system-wide keyboard shortcut (Carbon hot keys need no Accessibility
-/// permission).
-@MainActor
-final class GlobalHotKey {
-    var action: (() -> Void)?
-    private let id: UInt32
-    private var ref: EventHotKeyRef?
-
-    private static var handlers: [UInt32: GlobalHotKey] = [:]
-    private static var installed = false
-
-    init(id: UInt32) {
-        self.id = id
-    }
-
-    /// - Returns: `noErr`, or why it couldn't be registered.
-    @discardableResult
-    func register(keyCode: UInt32, modifiers: UInt32) -> OSStatus {
-        unregister()
-        Self.installHandler()
-        let hotKeyID = EventHotKeyID(signature: OSType(0x5278_4C74), id: id)   // 'RxLt'
-        var newRef: EventHotKeyRef?
-        let status = RegisterEventHotKey(keyCode, modifiers, hotKeyID, GetApplicationEventTarget(), 0, &newRef)
-        guard status == noErr, let newRef else { return status == noErr ? OSStatus(eventInternalErr) : status }
-        ref = newRef
-        Self.handlers[id] = self
-        return noErr
-    }
-
-    func unregister() {
-        guard let ref else { return }
-        UnregisterEventHotKey(ref)
-        self.ref = nil
-        Self.handlers[id] = nil
-    }
-
-    fileprivate static func fire(_ id: UInt32) {
-        handlers[id]?.action?()
-    }
-
-    private static func installHandler() {
-        guard !installed else { return }
-        installed = true
-        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), hotKeyPressed, 1, &spec, nil, nil)
-    }
-}
-
-private func hotKeyPressed(_: EventHandlerCallRef?, _ event: EventRef?, _: UnsafeMutableRawPointer?) -> OSStatus {
-    var hotKeyID = EventHotKeyID()
-    let status = GetEventParameter(
-        event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
-        nil, MemoryLayout<EventHotKeyID>.size, nil, &hotKeyID
-    )
-    guard status == noErr else { return status }
-    let id = hotKeyID.id
-    DispatchQueue.main.async {
-        MainActor.assumeIsolated { GlobalHotKey.fire(id) }
-    }
-    return noErr
 }

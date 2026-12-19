@@ -5,6 +5,19 @@ import Foundation
 public enum SoundList {
     public static let extensions: Set<String> = ["aiff", "aif", "wav", "caf", "mp3", "m4a"]
 
+    /// One alert per update. A muted event leaves room for the next one.
+    /// Initial snapshots are silent in the monitor. After that, a short-lived
+    /// agent may report a failure before we have ever seen it working.
+    public static func alert(previous: [String: Signal], current: [String: Signal],
+                             needed: String, failed: String, finished: String) -> String? {
+        for (signal, name) in [(Signal.needsYou, needed), (.failed, failed), (.finished, finished)] where !name.isEmpty {
+            if current.contains(where: { id, value in
+                value == signal && previous[id] != signal && (signal != .finished || previous[id] != nil)
+            }) { return name }
+        }
+        return nil
+    }
+
     /// Playable names from a folder's file names: no extension, each once,
     /// sorted the way Finder does.
     public static func names(from files: [String]) -> [String] {

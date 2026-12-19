@@ -15,6 +15,8 @@ public enum Signal: Int, Sendable, Comparable, CaseIterable {
 
     public static func < (lhs: Signal, rhs: Signal) -> Bool { lhs.rawValue < rhs.rawValue }
 
+    public var isUnseenResult: Bool { self == .finished || self == .failed }
+
     /// Stable name for persisting a chosen signal in UserDefaults.
     public var storageKey: String {
         switch self {
@@ -104,8 +106,8 @@ public struct TabSwitchFilter: Sendable {
 public enum SeenRules {
     /// Finished or failed agents in the tab on screen count as seen while
     /// Rex is the frontmost app: the user is looking right at them.
-    public static func seen(agents: [Agent], visibleWindowID: String?, rexIsFrontmost: Bool) -> [Agent] {
-        guard rexIsFrontmost, let visibleWindowID else { return [] }
-        return agents.filter { $0.windowID == visibleWindowID && ($0.state == .done || $0.state == .error) }
+    public static func seen(agents: [Agent], visibleWindow: RexKey?, rexIsFrontmost: Bool) -> [Agent] {
+        guard rexIsFrontmost, let visibleWindow else { return [] }
+        return agents.filter { $0.windowKey == visibleWindow && ($0.state == .done || $0.state == .error) }
     }
 }

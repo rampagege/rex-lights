@@ -39,6 +39,9 @@ final class PetController: NSObject, NSWindowDelegate {
         position.restore(panel) { [weak self] panel in
             self?.defaultOrigin(for: panel.frame.size) ?? .zero
         }
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(screenChanged(_:)), name: NSApplication.didChangeScreenParametersNotification, object: nil
+        )
         placed = true
         applyLook()
         update()
@@ -65,7 +68,7 @@ final class PetController: NSObject, NSWindowDelegate {
         let old = panel.frame
         let feet = NSPoint(x: old.midX, y: old.minY + 1)
         let frame = NSRect(x: (old.midX - size.width / 2).rounded(), y: old.minY, width: size.width, height: size.height)
-        panel.setFrame(placed ? ScreenFit.clamp(frame, anchor: feet) : frame, display: true)
+        panel.setFrame(placed ? ScreenFit.clamp(frame, anchor: feet, visibleOnly: true) : frame, display: true)
         pet.frame = NSRect(origin: .zero, size: size)
         if placed { position.save(panel) }
     }
@@ -77,6 +80,16 @@ final class PetController: NSObject, NSWindowDelegate {
             popover.close()
             panel.orderOut(nil)
         }
+    }
+
+    @objc private func screenChanged(_ notification: Notification) {
+        let frame = panel.frame
+        let feet = NSPoint(x: frame.midX, y: frame.minY + 1)
+        let target = ScreenFit.clamp(frame, anchor: feet, visibleOnly: true)
+        guard target != frame else { return }
+        popover.close()
+        panel.setFrame(target, display: true)
+        position.save(panel)
     }
 
     func resetPosition() {

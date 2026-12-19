@@ -10,6 +10,8 @@ import SwiftUI
 final class PopoverContent {
     /// Set while the pointer rests on a light and previews are on.
     var previewAgentID: String?
+    var listOrder: [String] = []
+    var feedback = AnswerFeedback()
     /// The visible area of the screen the popover opens on; the preview
     /// card never grows past it.
     var screenSize = CGSize(width: 1440, height: 900)
@@ -27,11 +29,36 @@ struct BarPopoverView: View {
         Group {
             if let id = content.previewAgentID, let feed {
                 AgentPreviewCard(monitor: monitor, feed: feed, agentID: id, screenSize: content.screenSize, onJump: onSelect)
+                    .overlay(alignment: .top) { KeyboardNotice(feedback: content.feedback) }
             } else {
-                AgentListView(monitor: monitor, onSelect: onSelect)
+                AgentListView(monitor: monitor, onSelect: onSelect, order: content.listOrder)
             }
         }
         .onExitCommand(perform: onClose)
+    }
+}
+
+/// Start the dwell again if either the question or its recipient changes.
+struct HoverDigits {
+    struct Target: Equatable {
+        let pane: RexKey
+        let record: String
+        let owner: Int
+        let prompt: String
+    }
+
+    private var candidate: Target?
+    private var since = ContinuousClock.now
+    private(set) var armed: Target?
+
+    mutating func update(_ target: Target?, now: ContinuousClock.Instant = .now) {
+        if candidate != target {
+            candidate = target
+            since = now
+            armed = nil
+        } else if now - since >= .milliseconds(500) {
+            armed = target
+        }
     }
 }
 
@@ -59,11 +86,9 @@ final class AgentPopover: NSObject, NSPopoverDelegate {
     private var pinned = false
     private let monitor: AgentMonitor
     private let feed: ScreenFeed?
-    /// 1–9 while the pointer is on a preview showing a prompt: pressing one
-    /// picks that option. Hot keys, so the app you're in keeps the keyboard;
-    /// they're let go the moment the pointer leaves.
+    /// Optional global shortcuts, registered only after a dwell over a prompt.
     private let digitKeys = (1...9).map { GlobalHotKey(id: UInt32(100 + $0)) }
-    private var digitsFor: (agentID: String, count: Int)?
+    private var digits = HoverDigits()
 
     init(monitor: AgentMonitor, feed: ScreenFeed? = nil, onSelect: @escaping (Agent) -> Void) {
         self.monitor = monitor
@@ -117,7 +142,11 @@ final class AgentPopover: NSObject, NSPopoverDelegate {
         anchorRect = rect
         pendingPreviewAgentID = previewAgentID
         guard popover.isShown else { return }
-        if content.previewAgentID != previewAgentID { content.previewAgentID = previewAgentID }
+        if content.previewAgentID != previewAgentID {
+            resetDigits()
+            content.feedback = AnswerFeedback()
+            content.previewAgentID = previewAgentID
+        }
         popover.positioningRect = rect()
     }
 
@@ -125,6 +154,7 @@ final class AgentPopover: NSObject, NSPopoverDelegate {
         guard !suppressed, !popover.isShown, let window = view.window, window.isVisible else { return }
         anchorView = view
         anchorRect = rect
+        content.listOrder = monitor.urgencyOrder()
         content.previewAgentID = pendingPreviewAgentID
         let screen = window.screen?.visibleFrame ?? .zero
         if screen.width > 0 { content.screenSize = screen.size }
@@ -138,6 +168,7 @@ final class AgentPopover: NSObject, NSPopoverDelegate {
     /// until `unpin()`.
     func pin(previewAgentID: String, from view: NSView, rect: @escaping () -> NSRect) {
         hoverTask?.cancel()
+        resetDigits()
         pinned = true
         anchorRect = rect
         pendingPreviewAgentID = previewAgentID
@@ -162,6 +193,7 @@ final class AgentPopover: NSObject, NSPopoverDelegate {
     }
 
     func close() {
+        resetDigits()
         hoverTask?.cancel()
         closeTimer?.invalidate()
         closeTimer = nil
@@ -191,7 +223,7 @@ final class AgentPopover: NSObject, NSPopoverDelegate {
         let point = NSEvent.mouseLocation
         let inAnchor = anchorView?.window?.frame.contains(point) ?? false
         let inPopover = popover.contentViewController?.view.window?.frame.insetBy(dx: -6, dy: -6).contains(point) ?? false
-        updateDigits(inPopover: inPopover)
+        updateDigits()
         if inAnchor || inPopover || isTyping || pinned {
             outsideSince = nil
         } else if let since = outsideSince {
@@ -203,46 +235,53 @@ final class AgentPopover: NSObject, NSPopoverDelegate {
 
     // MARK: Number keys
 
-    /// The prompt on the previewed agent's screen, if answering is on.
-    /// The waiting agent in the preview, its prompt, and the process that
-    /// shows it.
-    private var previewPrompt: (agent: Agent, prompt: ChoicePrompt, owner: Int?)? {
-        guard let feed, monitor.settings.allowAnswers, let id = content.previewAgentID,
-              let agent = monitor.agents.first(where: { $0.id == id }), agent.state == .blocked,
-              let screen = feed.screens[agent.blockID], screen.inFront(record: agent.recordID),
+    private var previewPrompt: (agent: Agent, prompt: ChoicePrompt, target: HoverDigits.Target)? {
+        guard let feed, monitor.settings.hoverDigitKeys, monitor.settings.hoverPreview, monitor.settings.allowAnswers,
+              popover.isShown, !pinned, !isTyping, !content.feedback.sending, !(NSApp.keyWindow is OverviewPanel),
+              let view = popover.contentViewController?.view, let window = view.window,
+              view.bounds.contains(view.convert(window.convertPoint(fromScreen: NSEvent.mouseLocation), from: nil)),
+              let id = content.previewAgentID, let agent = monitor.agents.first(where: { $0.id == id }),
+              agent.state == .blocked, let screen = feed.screens[agent.paneKey],
+              screen.inFront(record: agent.recordID), let owner = screen.owners[agent.recordID],
               let prompt = ChoicePrompt.detect(in: screen.texts)
         else { return nil }
-        return (agent, prompt, screen.owners[agent.recordID])
+        return (agent, prompt, HoverDigits.Target(pane: agent.paneKey, record: agent.recordID,
+                                                 owner: owner, prompt: prompt.identity))
     }
 
-    private func updateDigits(inPopover: Bool) {
-        let wanted = inPopover && !isTyping ? previewPrompt.map { ($0.agent.id, min($0.prompt.options.count, 9)) } : nil
-        guard wanted?.0 != digitsFor?.agentID || wanted?.1 != digitsFor?.count else { return }
+    private func resetDigits() {
+        digits = HoverDigits()
         digitKeys.forEach { $0.unregister() }
-        digitsFor = nil
-        guard let (id, count) = wanted else { return }
-        for key in digitKeys.prefix(count) {
-            key.register(keyCode: UInt32([kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5,
-                                          kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9][digitKeys.firstIndex { $0 === key }!]),
-                         modifiers: 0)
-        }
-        digitsFor = (id, count)
     }
 
-    /// Same checks as the buttons: the prompt must still be the one on screen.
+    private func updateDigits() {
+        let preview = previewPrompt
+        let previous = digits.armed
+        digits.update(preview?.target)
+        guard previous != digits.armed else { return }
+        digitKeys.forEach { $0.unregister() }
+        guard let preview, digits.armed != nil else { return }
+        let codes = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5,
+                     kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9]
+        for (key, code) in zip(digitKeys.prefix(preview.prompt.options.count), codes) {
+            key.register(keyCode: UInt32(code), modifiers: 0)
+        }
+    }
+
     private func answer(_ index: Int) {
-        guard let feed, let (agent, prompt, owner) = previewPrompt, prompt.options.indices.contains(index) else {
-            NSSound.beep()
+        // Recheck at dispatch: the pointer or prompt may have changed since the timer tick.
+        guard let feed, let preview = previewPrompt, digits.armed == preview.target,
+              preview.prompt.options.indices.contains(index) else {
+            resetDigits()
             return
         }
-        Task {
-            if await feed.choose(index, of: prompt, agent: agent, owner: owner) != .sent { NSSound.beep() }
-        }
+        resetDigits()
+        content.feedback.answer(index, agent: preview.agent, prompt: preview.prompt, owner: preview.target.owner, feed: feed)
     }
 
     func popoverDidClose(_ notification: Notification) {
-        digitKeys.forEach { $0.unregister() }
-        digitsFor = nil
+        resetDigits()
+        content.feedback = AnswerFeedback()
         closeTimer?.invalidate()
         closeTimer = nil
         // Stop reading the screen; the next hover decides what to show.
@@ -286,13 +325,18 @@ final class FloatingPanel: NSPanel {
 @MainActor
 enum ScreenFit {
     /// `rect`, moved (not resized) to lie inside the screen under `anchor`, or
-    /// the screen it overlaps most. The whole screen counts, menu bar and Dock
-    /// areas included: people park the bar over the menu bar on purpose.
-    static func clamp(_ rect: NSRect, anchor: NSPoint) -> NSRect {
+    /// the screen it overlaps most. The bar can cover the menu bar or
+    /// Dock, but the pet stays inside the visible area.
+    static func clamp(_ rect: NSRect, anchor: NSPoint, visibleOnly: Bool = false) -> NSRect {
         let screens = NSScreen.screens
         let screen = screens.first { $0.frame.contains(anchor) }
             ?? screens.max { overlap($0.frame, rect) < overlap($1.frame, rect) }
-        guard let area = screen?.frame else { return rect }
+        guard let screen else { return rect }
+        let area = visibleOnly ? screen.visibleFrame : screen.frame
+        return clamp(rect, inside: area)
+    }
+
+    static func clamp(_ rect: NSRect, inside area: NSRect) -> NSRect {
         var r = rect
         r.origin.x = max(area.minX, min(r.minX, area.maxX - r.width))
         r.origin.y = max(area.minY, min(r.minY, area.maxY - r.height))

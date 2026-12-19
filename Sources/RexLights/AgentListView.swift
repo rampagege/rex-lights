@@ -6,13 +6,18 @@ struct AgentListView: View {
     let monitor: AgentMonitor
     let onSelect: (Agent) -> Void
 
-    private var groups: [(session: String, label: String, agents: [Agent])] {
-        var result: [(String, String, [Agent])] = []
-        for agent in monitor.agents {
-            if let last = result.last, last.0 == agent.sessionID {
-                result[result.count - 1].2.append(agent)
+    var order: [String]? = nil
+
+    /// Keep urgent rows ahead of every ordinary row, even in a long
+    /// session. A session can appear again later, so identify each run
+    /// by its first pane (including host).
+    static func groups(_ ordered: [Agent]) -> [(id: RexKey, label: String, agents: [Agent])] {
+        var result: [(id: RexKey, label: String, agents: [Agent])] = []
+        for agent in ordered {
+            if result.last?.agents.first?.sessionKey == agent.sessionKey {
+                result[result.count - 1].agents.append(agent)
             } else {
-                result.append((agent.sessionID, agent.sessionName, [agent]))
+                result.append((agent.paneKey, agent.sessionName, [agent]))
             }
         }
         return result
@@ -88,7 +93,7 @@ struct AgentListView: View {
 
     private var list: some View {
         VStack(alignment: .leading, spacing: 2) {
-            ForEach(groups, id: \.session) { group in
+            ForEach(Self.groups(monitor.ordered(by: order ?? monitor.urgencyOrder())), id: \.id) { group in
                 Text(group.label.uppercased())
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.tertiary)
@@ -140,7 +145,7 @@ private struct AgentRow: View {
                             .font(.caption.weight(.medium))
                             .foregroundStyle(signal == .resting ? Color.secondary : Palette.color(signal))
                     }
-                    Text(subtitle)
+                    Text(AgentText.subtitle(agent, now: now, session: false))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -164,18 +169,5 @@ private struct AgentRow: View {
         .padding(.horizontal, 4)
         .onHover { hovering = $0 }
         .help(L("Click to jump to this agent", "点击跳到这个 agent"))
-    }
-
-    private var subtitle: String {
-        var parts: [String] = []
-        if let app = Palette.appName(agent.app) { parts.append(app) }
-        if let index = agent.windowIndex { parts.append("Tab \(index)") }
-        if let updated = agent.updatedAt {
-            let formatter = RelativeDateTimeFormatter()
-            formatter.unitsStyle = .short
-            formatter.locale = Locale(identifier: Lang.isChinese ? "zh-Hans" : "en")
-            parts.append(formatter.localizedString(for: updated, relativeTo: max(now, updated)))
-        }
-        return parts.joined(separator: " · ")
     }
 }

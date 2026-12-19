@@ -10,6 +10,7 @@ let package = Package(
     targets: [
         .target(name: "RexLightsCore"),
         .executableTarget(name: "RexLights", dependencies: ["RexLightsCore"]),
+        .testTarget(name: "RexLightsTests", dependencies: ["RexLights", "RexLightsCore"]),
         .testTarget(name: "RexLightsCoreTests", dependencies: ["RexLightsCore"]),
     ]
 )

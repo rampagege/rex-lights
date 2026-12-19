@@ -11,6 +11,8 @@ public struct ScreenTarget: Hashable, Sendable {
         self.host = host
     }
 
+    public var paneKey: RexKey { RexKey(host: host, id: blockID) }
+
     /// Rex IDs look like `block:01a22a6d-…`. Anything else is refused before
     /// it gets near a script or a command line.
     public var isValid: Bool {

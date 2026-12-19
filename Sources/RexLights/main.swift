@@ -38,6 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         overview = OverviewController(monitor: monitor, settings: settings, feed: feed)
         jump = JumpController(monitor: monitor, settings: settings)
+        settings.applyShortcuts()
         bar = LightBarController(
             monitor: monitor, settings: settings, feed: feed,
             openOverview: { [weak self] in self?.overview?.toggle() },
@@ -69,8 +70,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             pet?.applyLook()
             bar?.applyVisibility()
             pet?.applyVisibility()
-            overview?.applyHotKey()
-            jump?.apply()
+            settings.applyShortcuts()
             monitor.recompute()
         }
         let arguments = CommandLine.arguments
@@ -85,7 +85,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             monitor.startDemo(hold: value("--demo-hold").flatMap(TimeInterval.init))
             feed.demoScreens = { [unowned self] target in
-                monitor.agents.first { $0.blockID == target.blockID }.map(DemoScript.screen(for:))
+                monitor.agents.first { $0.paneKey == target.paneKey }.map(DemoScript.screen(for:))
             }
             Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .seconds(1.5))
@@ -445,14 +445,14 @@ final class PreviewRenderer: NSObject, NSApplicationDelegate {
             snapshot(NSHostingView(rootView: card), "preview.png")
         }
         let size = CGSize(width: 1440, height: 900)
-        let overview = NSHostingView(rootView: OverviewView(monitor: monitor, feed: feed, size: size, order: OverviewView.urgencyOrder(monitor), onJump: { _ in }, onClose: {})
+        let overview = NSHostingView(rootView: OverviewView(monitor: monitor, feed: feed, size: size, order: monitor.urgencyOrder(), onJump: { _ in }, onClose: {})
             .background(Color(nsColor: NSColor(srgbRed: 0.2, green: 0.24, blue: 0.3, alpha: 1))))
         overview.frame = NSRect(origin: .zero, size: size)
         snapshot(overview, "overview.png")
 
         // And at the size of the main screen, the way it opens there.
         if let main = NSScreen.main?.frame.size, main != size {
-            let full = NSHostingView(rootView: OverviewView(monitor: monitor, feed: feed, size: main, order: OverviewView.urgencyOrder(monitor), onJump: { _ in }, onClose: {})
+            let full = NSHostingView(rootView: OverviewView(monitor: monitor, feed: feed, size: main, order: monitor.urgencyOrder(), onJump: { _ in }, onClose: {})
                 .background(Color(nsColor: NSColor(srgbRed: 0.2, green: 0.24, blue: 0.3, alpha: 1))))
             full.frame = NSRect(origin: .zero, size: main)
             snapshot(full, "overview-main.png")

@@ -11,7 +11,7 @@ import RexLightsCore
 @MainActor
 @Observable
 final class ScreenFeed {
-    private(set) var screens: [String: TerminalScreen] = [:]
+    private(set) var screens: [RexKey: TerminalScreen] = [:]
 
     /// The `rex` command for a host (nil: this Mac).
     @ObservationIgnored private let cliProvider: @MainActor (String?) -> RexCLI?
@@ -19,10 +19,11 @@ final class ScreenFeed {
     @ObservationIgnored private var timer: Timer?
     /// Hosts whose screens are being read: a slow host only holds up its own.
     @ObservationIgnored private var inFlight: Set<String?> = []
+    @ObservationIgnored private var choosing: Set<RexKey> = []
     @ObservationIgnored private var forgetTask: Task<Void, Never>?
     /// When the screen shown for each block was read (the read's start), so
     /// a slow read never replaces a newer one.
-    @ObservationIgnored private var readAt: [String: Date] = [:]
+    @ObservationIgnored private var readAt: [RexKey: Date] = [:]
 
     static let interval: TimeInterval = 1
 
@@ -80,7 +81,7 @@ final class ScreenFeed {
     /// Screens of terminals nobody watches would show stale content (with
     /// live buttons) the next time someone looks; drop them.
     private func dropUnwatched() {
-        let blocks = Set(watched.map(\.blockID))
+        let blocks = Set(watched.map(\.paneKey))
         for id in screens.keys where !blocks.contains(id) {
             screens[id] = nil
             readAt[id] = nil
@@ -91,9 +92,12 @@ final class ScreenFeed {
         let targets = watched
         guard !targets.isEmpty else { return }
         if let demoScreens {
-            // One block can be watched under two targets (a stale session id).
-            let screens = targets.compactMap { t in demoScreens(t).map { (t.blockID, $0) } }
-            store(Dictionary(screens, uniquingKeysWith: { a, _ in a }), readAt: Date())
+            let started = Date()
+            for target in targets {
+                if let screen = demoScreens(target) {
+                    store([target.blockID: screen], host: target.host, readAt: started)
+                }
+            }
             return
         }
         // One `rex do` per host, all at once.
@@ -109,17 +113,19 @@ final class ScreenFeed {
             }
             for await (host, started, fresh) in group {
                 inFlight.remove(host)
-                if let fresh { store(fresh, readAt: started) }
+                if let fresh { store(fresh, host: host, readAt: started) }
             }
         }
     }
 
-    private func store(_ fresh: [String: TerminalScreen], readAt started: Date) {
-        let blocks = Set(watched.map(\.blockID))
-        for (blockID, screen) in fresh where blocks.contains(blockID) {
-            if let newer = readAt[blockID], newer > started { continue }
-            readAt[blockID] = started
-            if screens[blockID] != screen { screens[blockID] = screen }
+    private func store(_ fresh: [String: TerminalScreen], host: String?, readAt started: Date) {
+        let blocks = Set(watched.map(\.paneKey))
+        for (blockID, screen) in fresh {
+            let key = RexKey(host: host, id: blockID)
+            guard blocks.contains(key) else { continue }
+            if let newer = readAt[key], newer > started { continue }
+            readAt[key] = started
+            if screens[key] != screen { screens[key] = screen }
         }
     }
 
@@ -135,7 +141,7 @@ final class ScreenFeed {
         guard let cli = cliProvider(target.host) else { return nil }
         let started = Date()
         guard let screen = try? await Self.read([target], cli: cli)[target.blockID] else { return nil }
-        store([target.blockID: screen], readAt: started)
+        store([target.blockID: screen], host: target.host, readAt: started)
         return screen
     }
 
@@ -172,6 +178,9 @@ final class ScreenFeed {
     /// `type`, which checks the process again as it types.
     func choose(_ index: Int, of seen: ChoicePrompt, agent: Agent, owner: Int?) async -> SendResult {
         let target = agent.screenTarget
+        // Mouse and keyboard can target the same pane at once.
+        guard choosing.insert(target.paneKey).inserted else { return .failed(L("Already sending", "正在发送")) }
+        defer { choosing.remove(target.paneKey) }
         guard let cli = cliProvider(target.host), target.isValid else { return .failed(L("rex not found", "找不到 rex")) }
         guard let screen = await readNow(target) else { return .failed(L("Couldn't read the screen", "读不到画面")) }
         if let refused = Self.check(screen, agent, owner: owner) { return refused }

@@ -128,7 +128,7 @@ final class LightBarView: NSView, NSViewToolTipOwner {
         guard !items.isEmpty else { return layout.metrics.ledHeight } // the placeholder dot
         var width = layout.ledLength(count: items.count) * CGFloat(items.count)
         for (i, item) in items.enumerated().dropFirst() {
-            width += layout.gap(sameSession: item.agent.sessionID == items[i - 1].agent.sessionID)
+            width += layout.gap(sameSession: item.agent.sessionKey == items[i - 1].agent.sessionKey)
         }
         return width
     }
@@ -171,7 +171,7 @@ final class LightBarView: NSView, NSViewToolTipOwner {
 
         for (i, item) in items.enumerated() {
             if i > 0 {
-                let sameSession = item.agent.sessionID == items[i - 1].agent.sessionID
+                let sameSession = item.agent.sessionKey == items[i - 1].agent.sessionKey
                 let gap = layout.gap(sameSession: sameSession)
                 if !sameSession && layout.separators { separatorXs.append(x + gap / 2) }
                 x += gap

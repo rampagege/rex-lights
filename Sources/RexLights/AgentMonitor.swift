@@ -25,7 +25,7 @@ final class AgentMonitor {
 
     let settings: AppSettings
 
-    @ObservationIgnored private var acknowledged: [String: Date] = [:]
+    @ObservationIgnored private var acknowledged: [RexKey: Date] = [:]
     @ObservationIgnored private var signals: [String: Signal] = [:]
     @ObservationIgnored private var hasLoaded = false
     @ObservationIgnored private var cli: RexCLI?
@@ -35,7 +35,7 @@ final class AgentMonitor {
     @ObservationIgnored private var lastSound = Date.distantPast
     /// The tab Rex.app showed most recently, from `size_changed` and
     /// `active_window_changed` on any host.
-    @ObservationIgnored private var visibleWindowID: String?
+    @ObservationIgnored private var visibleWindow: RexKey?
     @ObservationIgnored private var activationObserver: NSObjectProtocol?
     /// The label of this Mac's Rex.app, which it also uses on other hosts.
     @ObservationIgnored private var appLabel: String?
@@ -69,7 +69,7 @@ final class AgentMonitor {
     // MARK: Derived state
 
     func signal(for agent: Agent) -> Signal {
-        policy.signal(for: agent, now: now, acknowledgedAt: acknowledged[agent.id])
+        policy.signal(for: agent, now: now, acknowledgedAt: acknowledged[agent.paneKey])
     }
 
     /// The agents the bar shows, honouring "show resting agents".
@@ -96,6 +96,29 @@ final class AgentMonitor {
 
     func count(_ signal: Signal) -> Int {
         agents.reduce(0) { $0 + (self.signal(for: $1) == signal ? 1 : 0) }
+    }
+
+    /// The bar's order, except that agents waiting on you come first, then
+    /// failed ones: they're why you opened it.
+    func urgencyOrder() -> [String] {
+        func rank(_ agent: Agent) -> Int {
+            switch signal(for: agent) {
+            case .needsYou: return 0
+            case .failed: return 1
+            default: return 2
+            }
+        }
+        return agents.enumerated()
+            .sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }
+            .map(\.element.id)
+    }
+
+    /// The agents in `order`, ones that came later at the end (in the bar's order).
+    func ordered(by order: [String]) -> [Agent] {
+        let position = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
+        return agents.enumerated()
+            .sorted { (position[$0.element.id] ?? order.count + $0.offset, $0.offset) < (position[$1.element.id] ?? order.count + $1.offset, $1.offset) }
+            .map(\.element)
     }
 
     // MARK: Lifecycle
@@ -197,6 +220,8 @@ final class AgentMonitor {
         }
         for link in links where link.host != nil && !labels.contains(link.host!) {
             link.stop()
+            acknowledged = acknowledged.filter { $0.key.host != link.host }
+            if visibleWindow?.host == link.host { visibleWindow = nil }
         }
         links = kept
         recompute()
@@ -210,7 +235,9 @@ final class AgentMonitor {
             // After a tab closes or moves, Rex picks a new active tab in that
             // session even when nobody is looking at it: not a sign of anyone
             // looking at the tab (it would turn its results grey for good).
-            if link.tabSwitches.isPersonSwitching(sessionID: sessionID, at: Date()) { windowShown(windowID) }
+            if link.tabSwitches.isPersonSwitching(sessionID: sessionID, at: Date()) {
+                windowShown(RexKey(host: link.host, id: windowID))
+            }
             return
         case let .windowsChanged(sessionID):
             link.tabSwitches.windowsChanged(sessionID: sessionID, at: Date())
@@ -220,7 +247,7 @@ final class AgentMonitor {
             // terminal whose tab just moved has its old tab on record until
             // the next snapshot; that tab isn't the one being looked at.
             if let windowID = link.model.shownWindow(sessionID: sessionID, blockID: blockID) {
-                windowShown(windowID)
+                windowShown(RexKey(host: link.host, id: windowID))
             } else if link.model.blocks[blockID] != nil {
                 link.requestSnapshot(after: 0.4)
             }
@@ -240,9 +267,9 @@ final class AgentMonitor {
     }
 
     /// Showing a tab counts as looking at its results.
-    private func windowShown(_ windowID: String) {
-        visibleWindowID = windowID
-        for agent in agents where agent.windowID == windowID {
+    private func windowShown(_ window: RexKey) {
+        visibleWindow = window
+        for agent in agents where agent.windowKey == window {
             acknowledge(agent, notifyChange: false)
         }
         recompute()
@@ -258,6 +285,11 @@ final class AgentMonitor {
     /// first connects isn't news: no sounds for it.
     func linkUpdated(_ link: HostLink, first: Bool) {
         if link.host == nil { connection = link.connection }
+        // A failed read clears the model temporarily. Only a successful
+        // snapshot can tell us which panes have actually gone away.
+        if link.connection == .connected {
+            acknowledged = acknowledged.filter { $0.key.host != link.host || link.model.blocks[$0.key.id] != nil }
+        }
         now = Date()
         recompute(silently: first)
         if link.host == nil, link.connection == .connected { hasLoaded = true }
@@ -273,32 +305,27 @@ final class AgentMonitor {
         let records = demoStart.map { DemoScript.agents(at: demoHold ?? now.timeIntervalSince($0), start: $0) }
             ?? links.flatMap { $0.model.agents(host: $0.host) }
         // A result that lands in the tab you're looking at is seen at once.
-        for record in SeenRules.seen(agents: records, visibleWindowID: visibleWindowID, rexIsFrontmost: rexIsFrontmost) {
-            markSeen(record.id, through: record.updatedAt ?? now)
+        for record in SeenRules.seen(agents: records, visibleWindow: visibleWindow, rexIsFrontmost: rexIsFrontmost) {
+            markSeen(record.paneKey, through: record.updatedAt ?? now)
         }
         let policy = self.policy
         let acknowledged = self.acknowledged
         // A pane's background agents share its light (they share its screen).
         let newAgents = Agent.oneLightPerPane(records) {
-            policy.signal(for: $0, now: now, acknowledgedAt: acknowledged[$0.id])
+            policy.signal(for: $0, now: now, acknowledgedAt: acknowledged[$0.paneKey])
         }
         var newSignals: [String: Signal] = [:]
         for agent in newAgents {
-            newSignals[agent.id] = policy.signal(for: agent, now: now, acknowledgedAt: acknowledged[agent.id])
+            newSignals[agent.id] = policy.signal(for: agent, now: now, acknowledgedAt: acknowledged[agent.paneKey])
         }
         if onlyIfChanged, newAgents == agents, newSignals == signals { return }
         self.now = now
 
-        if hasLoaded, !silently {
-            let becameNeeded = newSignals.contains { id, s in s == .needsYou && signals[id] != .needsYou }
-            let becameFinished = newSignals.contains { id, s in
-                s == .finished && signals[id] != nil && signals[id] != .finished
-            }
-            if becameNeeded, !settings.neededSound.isEmpty {
-                playSound(settings.neededSound)
-            } else if becameFinished, !settings.finishedSound.isEmpty {
-                playSound(settings.finishedSound)
-            }
+        if hasLoaded, !silently, let sound = SoundList.alert(
+            previous: signals, current: newSignals, needed: settings.neededSound,
+            failed: settings.failedSound, finished: settings.finishedSound
+        ) {
+            playSound(sound)
         }
 
         signals = newSignals
@@ -319,18 +346,20 @@ final class AgentMonitor {
     // MARK: Actions
 
     func acknowledge(_ agent: Agent, notifyChange: Bool = true) {
-        markSeen(agent.id, through: agent.newestUpdate ?? now)
+        markSeen(agent.paneKey, through: agent.newestUpdate ?? now)
         if notifyChange { recompute() }
     }
 
     func acknowledgeAll() {
-        for agent in agents { markSeen(agent.id, through: agent.newestUpdate ?? now) }
+        for agent in agents where signal(for: agent).isUnseenResult {
+            acknowledge(agent, notifyChange: false)
+        }
         recompute()
     }
 
     /// A pane's records count as seen up to `date`. Never moves back: one
     /// pane's records are seen one by one.
-    private func markSeen(_ id: String, through date: Date) {
+    private func markSeen(_ id: RexKey, through date: Date) {
         if let seen = acknowledged[id], seen >= date { return }
         acknowledged[id] = date
     }
@@ -506,6 +535,15 @@ final class HostLink {
         return model.apply(event)
     }
 
+    func apply(snapshot: RexSnapshot) {
+        guard !stopped else { return }
+        if model.apply(snapshot: snapshot, replaying: sinceSnapshot ?? []) { snapshotPending = true }
+        connection = .connected
+        let first = !loaded
+        loaded = true
+        monitor?.linkUpdated(self, first: first)
+    }
+
     private func takeSnapshot() async {
         // Another host may be a network away.
         let timeout: TimeInterval = host == nil ? 8 : 15
@@ -513,13 +551,7 @@ final class HostLink {
         defer { sinceSnapshot = nil }
         do {
             let data = try await cli.run(["do", "-", "--json"], stdin: Data(RexScripts.snapshot.utf8), timeout: timeout)
-            let snapshot = try RexParser.parseSnapshot(data)
-            guard !stopped else { return }
-            if model.apply(snapshot: snapshot, replaying: sinceSnapshot ?? []) { snapshotPending = true }
-            connection = .connected
-            let first = !loaded
-            loaded = true
-            monitor?.linkUpdated(self, first: first)
+            apply(snapshot: try RexParser.parseSnapshot(data))
         } catch {
             guard !stopped else { return }
             model.clear()
