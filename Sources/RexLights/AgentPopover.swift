@@ -317,6 +317,37 @@ final class FloatingPanel: NSPanel {
 
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
+
+    private final class MenuCanceller: NSObject {
+        weak var menu: NSMenu?
+        init(_ menu: NSMenu) { self.menu = menu }
+        @objc func cancel() { menu?.cancelTracking() }
+    }
+
+    /// Pops up a context menu from a non-activating panel. Because the panel
+    /// doesn't activate the app, AppKit's menu tracking only sees clicks on
+    /// our own windows (and never gets a resign-active notification), so
+    /// clicks in other apps would leave the menu stuck open. Dismiss it on
+    /// global mouse-down or app switches without stealing focus.
+    static func popUpContextMenu(_ menu: NSMenu, with event: NSEvent, for view: NSView) {
+        let canceller = MenuCanceller(menu)
+        let outsideClick = NSEvent.addGlobalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        ) { _ in
+            canceller.cancel()
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(
+            canceller,
+            selector: #selector(MenuCanceller.cancel),
+            name: NSWorkspace.didActivateApplicationNotification,
+            object: nil
+        )
+        defer {
+            if let outsideClick { NSEvent.removeMonitor(outsideClick) }
+            NSWorkspace.shared.notificationCenter.removeObserver(canceller)
+        }
+        NSMenu.popUpContextMenu(menu, with: event, for: view)
+    }
 }
 
 /// Keeps floating panels whole on one screen. A frame that straddles two

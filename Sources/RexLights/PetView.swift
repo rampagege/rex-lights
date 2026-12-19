@@ -468,7 +468,7 @@ final class PetView: NSView {
     override func rightMouseDown(with event: NSEvent) {
         guard let menu = menuProvider?() else { return }
         onContextMenu?(true)
-        NSMenu.popUpContextMenu(menu, with: event, for: self)   // returns when the menu closes
+        FloatingPanel.popUpContextMenu(menu, with: event, for: self)   // returns when the menu closes
         onContextMenu?(false)
     }
 }
