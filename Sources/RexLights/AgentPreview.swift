@@ -23,6 +23,16 @@ extension Agent {
 }
 
 enum AgentText {
+    /// A waiting agent can request a review without showing a choice prompt.
+    static func waitingReason(_ agent: Agent) -> String? {
+        guard agent.state == .blocked, let message = agent.msg?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !message.isEmpty, message != agent.title else { return nil }
+        if agent.kind == .permission, message == "Approve plan" {
+            return L("Approve plan", "请审阅计划（Approve plan）")
+        }
+        return message
+    }
+
     /// "billing · Tab 1 · Claude Code · 2 min ago"
     /// - Parameter tab: name the tab when there's no project to name
     ///   (the overview shows the tab elsewhere).
@@ -393,6 +403,14 @@ struct AgentPreviewCard: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .padding(.leading, 17)
+                if let reason = AgentText.waitingReason(agent) {
+                    Text(verbatim: reason)
+                        .font(.callout.weight(.medium))
+                        .foregroundStyle(Palette.color(.needsYou))
+                        .lineLimit(1)
+                        .padding(.leading, 17)
+                        .help(Text(verbatim: reason))
+                }
                 BackgroundAgentList(agents: agent.background)
             }
             .padding(.horizontal, 14)

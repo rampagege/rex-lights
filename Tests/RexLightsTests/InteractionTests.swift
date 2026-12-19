@@ -5,6 +5,27 @@ import Testing
 
 @MainActor
 struct InteractionTests {
+    @Test func hoverShowsTheWaitingReasonWithoutANumberedPrompt() throws {
+        let record = StatusRecord(state: .blocked, app: "antigravity", msg: "Approve plan", kind: .permission)
+        var model = RexModel()
+        model.apply(.statusChanged(sessionID: "s", blockID: "b", record: record))
+        var agent = try #require(model.agents().first)
+        #expect(AgentText.waitingReason(agent) == (Lang.isChinese ? "请审阅计划（Approve plan）" : "Approve plan"))
+        agent.state = .done
+        #expect(AgentText.waitingReason(agent) == nil)
+    }
+
+    @Test func hoverKeepsOtherReasonsAndSkipsEmptyOrDuplicateText() throws {
+        var agent = try #require(DemoScript.agents(at: 6, start: Date()).first { $0.state == .blocked })
+        agent.kind = .question
+        agent.msg = "  Which folder?\n"
+        #expect(AgentText.waitingReason(agent) == "Which folder?")
+        for message in [nil, "", "  \n", agent.title] {
+            agent.msg = message
+            #expect(AgentText.waitingReason(agent) == nil)
+        }
+    }
+
     @Test func previewKeysAreOptInAndSoundsPersist() throws {
         let name = "RexLightsTests.\(UUID())"
         let defaults = try #require(UserDefaults(suiteName: name))
