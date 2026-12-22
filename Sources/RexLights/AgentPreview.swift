@@ -195,7 +195,9 @@ struct AgentAnswerArea: View {
                     Text(prompt.step.map { "\($0)  \(question)" } ?? question)
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                        .lineLimit(2)
+                        .lineLimit(compact ? 4 : 8)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .help(Text(verbatim: question))
                 }
                 options(prompt)
                     .disabled(!armed)

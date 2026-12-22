@@ -24,6 +24,8 @@ public struct ChoicePrompt: Equatable, Sendable {
     }
 
     /// The line just above the options, such as "Do you want to proceed?".
+    /// All of it for a question the agent asks in its own words, which can
+    /// wrap and have several paragraphs (separated by a newline here).
     public var question: String?
     public var options: [Option]
     /// Index into `options` of the item the cursor is on.
@@ -57,9 +59,13 @@ public struct ChoicePrompt: Equatable, Sendable {
     /// "1/2" when the prompt is one of several questions: Codex prints
     /// "1 of 2" above the question.
     public var step: String? {
-        guard let words = context.last?.split(separator: " "), words.count == 3, words[1] == "of",
-              let step = Int(words[0]), let total = Int(words[2]) else { return nil }
-        return "\(step)/\(total)"
+        context.last.flatMap(Self.stepNumbers).map { "\($0.step)/\($0.total)" }
+    }
+
+    private static func stepNumbers(_ line: String) -> (step: Int, total: Int)? {
+        let words = line.split(separator: " ")
+        guard words.count == 3, words[1] == "of", let step = Int(words[0]), let total = Int(words[2]) else { return nil }
+        return (step, total)
     }
 
     // MARK: Detection
@@ -218,6 +224,10 @@ public struct ChoicePrompt: Equatable, Sendable {
             }
             j -= 1
         }
+        if let last = questionIndex, let whole = wholeQuestion(in: slice, endingAt: last, below: below) {
+            question = whole.text
+            questionIndex = whole.start
+        }
 
         // Context: what's above the question, up to a rule, the transcript
         // (its bullets and spinners change while you look), or 12 lines.
@@ -231,6 +241,50 @@ public struct ChoicePrompt: Equatable, Sendable {
         }
 
         return ChoicePrompt(question: question, options: options, selected: selected, context: context)
+    }
+
+    /// The whole question ending at line `last`, where its start is certain:
+    /// Claude Code draws a bar in front of every line; Codex (known by its
+    /// footer) indents them under "• Queued follow-up inputs" or "1 of 2".
+    /// Nil for other prompts: the lines above may be a command or an edit.
+    private static func wholeQuestion(in lines: [String], endingAt last: Int, below: [String]) -> (text: String, start: Int)? {
+        let barred = lines[last].trimmingCharacters(in: .whitespaces).hasPrefix("│ ")
+        guard barred || below.contains(where: { $0.hasPrefix("enter submit") && $0.contains("] skip") }) else { return nil }
+
+        var paragraphs: [[String]] = [[]]
+        var start = last
+        for i in stride(from: last, through: 0, by: -1) {
+            var text = lines[i].trimmingCharacters(in: .whitespaces)
+            if barred {
+                guard text.hasPrefix("│") else { break }
+                text = String(text.dropFirst()).trimmingCharacters(in: .whitespaces)
+            } else if !text.isEmpty {
+                guard let first = lines[i].first, isBlank(first), !isRule(text), stepNumbers(text) == nil else { break }
+            }
+            if text.isEmpty {
+                if !paragraphs[0].isEmpty { paragraphs.insert([], at: 0) }
+            } else {
+                paragraphs[0].insert(text, at: 0)
+                start = i
+            }
+        }
+        return (paragraphs.filter { !$0.isEmpty }.map(unwrap).joined(separator: "\n"), start)
+    }
+
+    /// Joins wrapped lines: with a space, except between two characters of a
+    /// script written without spaces, such as Chinese.
+    private static func unwrap(_ lines: [String]) -> String {
+        lines.reduce(into: "") { text, line in
+            if let left = text.unicodeScalars.last, let right = line.unicodeScalars.first,
+               !(isWide(left) && isWide(right)) { text += " " }
+            text += line
+        }
+    }
+
+    /// Chinese and Japanese characters and full-width punctuation.
+    private static func isWide(_ c: Unicode.Scalar) -> Bool {
+        (0x2E80...0x9FFF).contains(c.value) || (0xF900...0xFAFF).contains(c.value)
+            || (0xFF00...0xFFEF).contains(c.value) || (0x20000...0x3FFFF).contains(c.value)
     }
 }
 

@@ -386,6 +386,26 @@ struct ChoicePromptTests {
         #expect(prompt.context == ["☐ Verify"])
     }
 
+    @Test func readsAllOfAWrappedQuestion() throws {
+        let lines = """
+        ────────────────────────────────
+         ☐ Verify
+
+        │ The counts differ on staging.
+        │
+        │ How should we check them before
+        │ the release?
+
+        ❯ 1. Run the sandbox scenario
+          2. Skip for now
+
+        Enter to select · ↑/↓ to navigate · Esc to cancel
+        """.components(separatedBy: "\n")
+        let prompt = try #require(ChoicePrompt.detect(in: lines))
+        #expect(prompt.question == "The counts differ on staging.\nHow should we check them before the release?")
+        #expect(prompt.context == ["☐ Verify"])
+    }
+
     @Test func aRuleDoesNotJoinUnrelatedLists() {
         // The numbering has to go on across the rule.
         let lines = """
