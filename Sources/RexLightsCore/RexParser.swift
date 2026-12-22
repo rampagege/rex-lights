@@ -254,6 +254,17 @@ public enum RexParser {
         return s
     }
 
+    /// Codex puts "[ ! ] Action Required" in front of its terminal title,
+    /// blinking with "[ . ] Action Required", while it waits for the user.
+    /// - Returns: the title after that mark, or nil without one.
+    static func codexActionRequired(_ title: String?) -> String? {
+        guard let title else { return nil }
+        for mark in ["[ ! ] Action Required", "[ . ] Action Required"] where title.hasPrefix(mark) {
+            return String(title.dropFirst(mark.count))
+        }
+        return nil
+    }
+
     /// Strips the spinner and status glyphs that agents put in front of
     /// terminal titles, e.g. "✳ Fix login" or "⠂ Fix login".
     public static func cleanTitle(_ title: String?) -> String? {

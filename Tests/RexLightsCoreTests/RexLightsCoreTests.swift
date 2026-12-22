@@ -209,6 +209,30 @@ struct ModelEventTests {
         model.apply(.titleChanged(sessionID: "s1", blockID: "b1", title: "⠐ Refactor auth"))
         #expect(model.agents().first?.title == "Refactor auth")
     }
+
+    private func light(app: String, title: String, state: AgentState = .working, kind: BlockedKind? = nil) -> Agent? {
+        var model = RexModel()
+        model.apply(.statusChanged(sessionID: "s1", blockID: "b1", record: StatusRecord(state: state, app: app, kind: kind)))
+        model.apply(.titleChanged(sessionID: "s1", blockID: "b1", title: title))
+        return model.agents().first
+    }
+
+    @Test func codexQuestionsWhileWorkingNeedYou() {
+        let shown = light(app: "codex", title: "[ ! ] Action Required | Weekly summary | app")
+        #expect(shown?.state == .blocked)
+        #expect(shown?.title == "Weekly summary | app")
+        // The mark blinks; the light must not change with it.
+        #expect(light(app: "codex", title: "[ . ] Action Required | Weekly summary | app") == shown)
+        #expect(light(app: "codex", title: "[ ! ] Action Required")?.title == "Session")
+        // Answered: the title goes back and so does the light.
+        #expect(light(app: "codex", title: "⠋ Weekly summary | app")?.state == .working)
+    }
+
+    @Test func actionRequiredKeepsWhatCodexReportsAndIgnoresOthers() {
+        #expect(light(app: "codex", title: "[ ! ] Action Required | x", state: .blocked, kind: .permission)?.kind == .permission)
+        #expect(light(app: "codex", title: "Fix the Action Required banner")?.state == .working)
+        #expect(light(app: "claude-code", title: "[ ! ] Action Required | x")?.state == .working)
+    }
 }
 
 @Suite("Signal policy")

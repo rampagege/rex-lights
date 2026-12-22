@@ -150,9 +150,20 @@ public struct RexModel: Sendable, Equatable {
             let session = sessions[block.sessionID]
             let window = block.windowID.flatMap { windows[$0] }
             let sessionLabel = session?.label ?? "Session"
-            for record in block.records.values.sorted(by: { $0.id < $1.id }) {
+            for var record in block.records.values.sorted(by: { $0.id < $1.id }) {
+                var terminalTitle = block.terminalTitle
+                if record.id.isEmpty, record.app == "codex",
+                   let rest = RexParser.codexActionRequired(terminalTitle) {
+                    terminalTitle = rest
+                    // Codex can ask questions while it goes on working; its
+                    // record then stays `working` and only the title tells.
+                    if record.state != .blocked {
+                        record.state = .blocked
+                        record.kind = nil
+                    }
+                }
                 let title = RexParser.cleanTitle(record.title)
-                    ?? (record.id.isEmpty ? RexParser.cleanTitle(block.terminalTitle) : record.id)
+                    ?? (record.id.isEmpty ? RexParser.cleanTitle(terminalTitle) : record.id)
                     ?? sessionLabel
                 result.append(Agent(
                     sessionID: block.sessionID,
