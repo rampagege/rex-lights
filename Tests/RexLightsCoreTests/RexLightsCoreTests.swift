@@ -220,6 +220,8 @@ struct ModelEventTests {
     @Test func codexQuestionsWhileWorkingNeedYou() {
         let shown = light(app: "codex", title: "[ ! ] Action Required | Weekly summary | app")
         #expect(shown?.state == .blocked)
+        #expect(shown?.kind == .question)
+        #expect(shown?.asksWhileWorking == true)
         #expect(shown?.title == "Weekly summary | app")
         // The mark blinks; the light must not change with it.
         #expect(light(app: "codex", title: "[ . ] Action Required | Weekly summary | app") == shown)
@@ -229,7 +231,9 @@ struct ModelEventTests {
     }
 
     @Test func actionRequiredKeepsWhatCodexReportsAndIgnoresOthers() {
-        #expect(light(app: "codex", title: "[ ! ] Action Required | x", state: .blocked, kind: .permission)?.kind == .permission)
+        let approval = light(app: "codex", title: "[ ! ] Action Required | x", state: .blocked, kind: .permission)
+        #expect(approval?.kind == .permission)
+        #expect(approval?.asksWhileWorking == false)
         #expect(light(app: "codex", title: "Fix the Action Required banner")?.state == .working)
         #expect(light(app: "claude-code", title: "[ ! ] Action Required | x")?.state == .working)
     }

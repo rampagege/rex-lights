@@ -29,7 +29,7 @@ public struct ScreenTarget: Hashable, Sendable {
 
 /// What to type into a terminal: key presses, or text.
 public enum TerminalInput: Sendable, Equatable {
-    /// Keys by `rex send-key` name: enter, up, down.
+    /// Keys by `rex send-key` name: enter, up, down, shift+left.
     case keys([String])
     case text(String)
 }
@@ -37,7 +37,9 @@ public enum TerminalInput: Sendable, Equatable {
 /// Lua scripts run with `rex do -`.
 public enum RexScripts {
     /// The keys `input` can press, as Rex's key event names them.
-    static let keyCodes = ["enter": "enter", "up": "arrow_up", "down": "arrow_down"]
+    static let keyCodes: [String: (key: String, mods: String)] = [
+        "enter": ("enter", ""), "up": ("arrow_up", ""), "down": ("arrow_down", ""), "shift+left": ("arrow_left", "shift"),
+    ]
 
     /// Types `input` into a terminal only if the process that reported
     /// `record` is in front and is `owner`, the one the person answered.
@@ -53,7 +55,7 @@ public enum RexScripts {
         case let .keys(keys):
             let codes = keys.compactMap { keyCodes[$0] }
             guard !codes.isEmpty, codes.count == keys.count else { return nil }
-            send = codes.map { "key(\(lua($0)))" }.joined(separator: "\n")
+            send = codes.map { "key(\(lua($0.key)), \(lua($0.mods)))" }.joined(separator: "\n")
         case let .text(text):
             guard !text.isEmpty else { return nil }
             send = "m(\"write\", { data = \(lua(text)) })"
@@ -65,10 +67,10 @@ public enum RexScripts {
         local function m(method, args)
           return rex.call("block.method", { session_id = s, block_id = b, method = method, args = args })
         end
-        local function key(name)
+        local function key(name, mods)
           for _, action in ipairs({ "press", "release" }) do
             rex.call("block.event", { session_id = s, block_id = b,
-              event = { type = "key", payload = { key = name, mods = "", action = action } } })
+              event = { type = "key", payload = { key = name, mods = mods, action = action } } })
           end
         end
         local p = m("process", nil)

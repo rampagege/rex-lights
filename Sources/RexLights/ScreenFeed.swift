@@ -158,6 +158,8 @@ final class ScreenFeed {
         /// The text was typed but Enter wasn't pressed: the screen didn't
         /// show it in the agent's input afterwards.
         case typedOnly
+        /// The option takes typed text; the cursor is on it, nothing more.
+        case needsText
         case failed(String)
     }
 
@@ -204,6 +206,12 @@ final class ScreenFeed {
                 }
                 guard landed else { return .changed }
             }
+            // Codex's "Other" is a text field: Enter does nothing until
+            // something is written there.
+            if agent.asksWhileWorking, index == seen.options.count - 1, seen.options[index].label == "Other" {
+                await settle(target)
+                return .needsText
+            }
             // Only cursor moves went out if this is refused.
             if try await type(.keys(["enter"]), agent: agent, owner: owner, cli: cli) != nil { return .changed }
         } catch {
@@ -211,6 +219,32 @@ final class ScreenFeed {
         }
         await settle(target)
         return .sent
+    }
+
+    /// Opens the questions Codex asked while working, so that they show as a
+    /// prompt. Refused unless process `owner` is in front and the screen
+    /// still lists them unopened: the key would do something else then.
+    func openQuestions(agent: Agent, owner: Int?) async -> SendResult {
+        let target = agent.screenTarget
+        guard choosing.insert(target.paneKey).inserted else { return .failed(L("Already sending", "正在发送")) }
+        defer { choosing.remove(target.paneKey) }
+        guard let cli = cliProvider(target.host), target.isValid else { return .failed(L("rex not found", "找不到 rex")) }
+        guard let screen = await readNow(target) else { return .failed(L("Couldn't read the screen", "读不到画面")) }
+        if let refused = Self.check(screen, agent, owner: owner) { return refused }
+        guard let owner else { return .agentNotInFront }
+        // Opened in the terminal meanwhile: the prompt is there already.
+        if ChoicePrompt.detect(in: screen.texts) != nil { return .sent }
+        guard QueuedQuestions.count(in: screen.texts) != nil else { return .changed }
+        do {
+            if let refused = try await type(.keys([QueuedQuestions.openKey]), agent: agent, owner: owner, cli: cli) { return refused }
+        } catch {
+            return .failed(error.localizedDescription)
+        }
+        for _ in 0..<5 {
+            try? await Task.sleep(for: .milliseconds(150))
+            if let after = await readNow(target), ChoicePrompt.detect(in: after.texts) != nil { return .sent }
+        }
+        return .changed
     }
 
     /// Types a reply written for process `owner` and presses Enter. Refused

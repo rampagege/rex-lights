@@ -107,6 +107,8 @@ final class AnswerFeedback {
         case .typedOnly:
             message = (L("Typed, but Enter wasn't pressed: the screen didn't show the text in the agent's input. Jump over to check.",
                       "字已经打进去了，但没按回车：画面上没看到它进了 agent 的输入框。跳过去看一下。"), Palette.color(.needsYou))
+        case .needsText:
+            message = (L("Type your answer in the terminal.", "请在终端里输入你的答案。"), Palette.color(.needsYou))
         case let .failed(reason):
             message = (L("Couldn't send: \(reason)", "发送失败：\(reason)"), Palette.color(.failed))
         }
@@ -190,7 +192,7 @@ struct AgentAnswerArea: View {
                        "这个终端前台不是 agent 了，不能从这里发送。"))
             } else if let prompt {
                 if showsQuestion ?? !compact, let question = prompt.question {
-                    Text(question)
+                    Text(prompt.step.map { "\($0)  \(question)" } ?? question)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
@@ -198,6 +200,15 @@ struct AgentAnswerArea: View {
                 options(prompt)
                     .disabled(!armed)
                     .opacity(armed ? 1 : 0.6)
+            } else if agent.asksWhileWorking {
+                // Never the reply field: it would send a new message.
+                if let screen, let count = QueuedQuestions.count(in: screen.texts) {
+                    openButton(count)
+                        .disabled(!armed)
+                        .opacity(armed ? 1 : 0.6)
+                } else if screen != nil {
+                    hint(L("Answer this one in the terminal.", "这个要到终端里回答。"))
+                }
             } else if agent.state == .working {
                 // A prompt can pop up while it works; typing into one would
                 // pick an option. Wait until it stops.
@@ -236,6 +247,31 @@ struct AgentAnswerArea: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            if let onJump, !compact {
+                Button(L("Jump to it", "跳过去"), action: onJump)
+            }
+        }
+    }
+
+    // MARK: Questions asked while working
+
+    /// Opens the questions in the terminal, on a click only: it changes what
+    /// the terminal shows. They then appear as options here.
+    private func openButton(_ count: Int) -> some View {
+        HStack {
+            Button(count == 1 ? L("Answer the question", "回答问题") : L("Answer \(count) questions", "回答 \(count) 个问题")) {
+                guard armed, !busy else { return }
+                busy = true
+                Task {
+                    let result = await feed.openQuestions(agent: agent, owner: owner)
+                    busy = false
+                    if result != .sent { feedback.show(result) }
+                }
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(Palette.color(.needsYou))
+            .foregroundStyle(Color.black.opacity(0.85))
             Spacer(minLength: 8)
             if let onJump, !compact {
                 Button(L("Jump to it", "跳过去"), action: onJump)
@@ -305,6 +341,7 @@ struct AgentAnswerArea: View {
             let result = await feed.choose(index, of: prompt, agent: agent, owner: owner)
             busy = false
             feedback.show(result)
+            if result == .needsText { onJump?() }
         }
     }
 

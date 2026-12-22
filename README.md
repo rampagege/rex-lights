@@ -94,6 +94,7 @@ In Rex, open **Settings → General** and turn on **Remote Control** (it's off b
 **Answering from a preview** (Settings → Screen Previews; can be turned off):
 
 - When an agent is waiting for you (`blocked`), the numbered options at the bottom of its screen (Claude Code's "Do you want to proceed? ❯ 1. Yes …", Codex's approval box) become buttons. Click one to choose it.
+- When Codex asks questions without stopping its work, the light turns amber too. Click **Answer 2 questions** to open them in the terminal, then answer them one by one with the same buttons. **Other** takes you to the terminal to type your answer.
 - In the overview, pick a screen with the arrows and press 1–9. A message shows which option was sent or why it couldn't be sent.
 - **Global number keys on hover are off by default.** Enable them in Settings → Screen Previews. After you hover over the same prompt preview for at least half a second, the corresponding number keys answer the prompt even while you're typing in another app. Move the pointer away to release them.
 - With no options there's a reply box instead; Return sends the line to the agent.

@@ -663,7 +663,7 @@ if arguments.dropFirst().first == "screen-dump" {
 }
 
 if arguments.dropFirst().first == "answer" {
-    // RexLights answer SESSION BLOCK [--record ID] choose N | reply TEXT:
+    // RexLights answer SESSION BLOCK [--record ID] choose N | reply TEXT | open codex:
     // answers a terminal the way the preview buttons do, checks included.
     // The record defaults to the one whose process is in front. A debugging aid.
     var rest = Array(arguments.dropFirst(2))
@@ -672,8 +672,8 @@ if arguments.dropFirst().first == "answer" {
         record = rest[flag + 1]
         rest.removeSubrange(flag...flag + 1)
     }
-    guard rest.count == 4, ["choose", "reply"].contains(rest[2]), let url = RexCLI.locate() else {
-        FileHandle.standardError.write(Data("usage: RexLights answer SESSION BLOCK [--record ID] choose N | reply TEXT\n".utf8))
+    guard rest.count == 4, ["choose", "reply", "open"].contains(rest[2]), let url = RexCLI.locate() else {
+        FileHandle.standardError.write(Data("usage: RexLights answer SESSION BLOCK [--record ID] choose N | reply TEXT | open codex\n".utf8))
         exit(2)
     }
     let cli = RexCLI(executable: url)
@@ -685,13 +685,17 @@ if arguments.dropFirst().first == "answer" {
             print(screen == nil ? "can't read the screen" : "no single record's process is in front; pass --record ID")
             exit(1)
         }
-        let agent = Agent(
+        var agent = Agent(
             sessionID: target.sessionID, sessionLabel: "test", windowID: nil, windowIndex: nil,
             blockID: target.blockID, recordID: recordID, state: .blocked, app: nil, title: "test",
             msg: nil, kind: nil, progress: nil, updatedAt: nil
         )
+        // On Codex's opened questions "Other" is a text field.
+        agent.asksWhileWorking = rest[2] == "open" || screen?.texts.contains { $0.contains("⇧→ main prompt") } == true
         let result: ScreenFeed.SendResult
-        if rest[2] == "choose" {
+        if rest[2] == "open" {
+            result = await feed.openQuestions(agent: agent, owner: screen?.owners[recordID])
+        } else if rest[2] == "choose" {
             guard let n = Int(rest[3]), let screen, let prompt = ChoicePrompt.detect(in: screen.texts) else {
                 print("no prompt on screen")
                 exit(1)

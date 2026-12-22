@@ -152,6 +152,7 @@ public struct RexModel: Sendable, Equatable {
             let sessionLabel = session?.label ?? "Session"
             for var record in block.records.values.sorted(by: { $0.id < $1.id }) {
                 var terminalTitle = block.terminalTitle
+                var asksWhileWorking = false
                 if record.id.isEmpty, record.app == "codex",
                    let rest = RexParser.codexActionRequired(terminalTitle) {
                     terminalTitle = rest
@@ -159,13 +160,14 @@ public struct RexModel: Sendable, Equatable {
                     // record then stays `working` and only the title tells.
                     if record.state != .blocked {
                         record.state = .blocked
-                        record.kind = nil
+                        record.kind = .question
+                        asksWhileWorking = true
                     }
                 }
                 let title = RexParser.cleanTitle(record.title)
                     ?? (record.id.isEmpty ? RexParser.cleanTitle(terminalTitle) : record.id)
                     ?? sessionLabel
-                result.append(Agent(
+                var agent = Agent(
                     sessionID: block.sessionID,
                     sessionLabel: sessionLabel,
                     windowID: block.windowID,
@@ -181,7 +183,9 @@ public struct RexModel: Sendable, Equatable {
                     updatedAt: record.updatedAt,
                     host: host,
                     directory: block.directory
-                ))
+                )
+                agent.asksWhileWorking = asksWhileWorking
+                result.append(agent)
             }
         }
         return result

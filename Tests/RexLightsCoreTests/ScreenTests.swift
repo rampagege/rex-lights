@@ -132,9 +132,11 @@ struct TerminalHTMLTests {
         let script = try #require(RexScripts.input(.keys(["down", "enter"]), to: target, record: "build", owner: 42))
         #expect(script.contains(#"local record, owner = "build", 42"#))
         let check = try #require(script.range(of: "if front ~= owner then"))
-        let firstKey = try #require(script.range(of: #"key("arrow_down")"#))
+        let firstKey = try #require(script.range(of: #"key("arrow_down", "")"#))
         #expect(check.upperBound < firstKey.lowerBound)
-        #expect(script.contains(#"key("enter")"#))
+        #expect(script.contains(#"key("enter", "")"#))
+        let open = try #require(RexScripts.input(.keys([QueuedQuestions.openKey]), to: target, record: "", owner: 42))
+        #expect(open.contains(#"key("arrow_left", "shift")"#))
 
         #expect(RexScripts.input(.keys(["tab"]), to: target, record: "", owner: 42) == nil)
         #expect(RexScripts.input(.keys([]), to: target, record: "", owner: 42) == nil)

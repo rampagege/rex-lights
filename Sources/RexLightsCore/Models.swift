@@ -165,6 +165,11 @@ public struct Agent: Identifiable, Sendable, Equatable {
     /// The terminal's working directory, when its shell reports it.
     public var directory: String?
 
+    /// Codex is waiting for answers while it goes on working. Its questions
+    /// aren't on screen until they're opened (`QueuedQuestions`), and its
+    /// input box starts a new message instead of answering them.
+    public var asksWhileWorking = false
+
     /// The terminal's other records, such as agents Claude Code runs in the
     /// background. Empty for most terminals.
     public var background: [BackgroundAgent] = []

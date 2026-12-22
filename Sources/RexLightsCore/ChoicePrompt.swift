@@ -54,6 +54,14 @@ public struct ChoicePrompt: Equatable, Sendable {
         return Array(repeating: delta > 0 ? "down" : "up", count: abs(delta))
     }
 
+    /// "1/2" when the prompt is one of several questions: Codex prints
+    /// "1 of 2" above the question.
+    public var step: String? {
+        guard let words = context.last?.split(separator: " "), words.count == 3, words[1] == "of",
+              let step = Int(words[0]), let total = Int(words[2]) else { return nil }
+        return "\(step)/\(total)"
+    }
+
     // MARK: Detection
 
     /// Claude Code's ("❯"), Codex's ("›") and Antigravity's (">") cursors.
@@ -223,5 +231,31 @@ public struct ChoicePrompt: Equatable, Sendable {
         }
 
         return ChoicePrompt(question: question, options: options, selected: selected, context: context)
+    }
+}
+
+/// Questions Codex asked without stopping its work. It lists them above its
+/// input box and shows them as a `ChoicePrompt`, one by one, after ⇧←:
+///
+///     • Queued follow-up inputs
+///       ? 2 questions
+///         ⇧← to answer
+///     ─────────────────────────
+///     › Ask Codex to do anything
+public enum QueuedQuestions {
+    /// The key that opens them (`rex send-key` name).
+    public static let openKey = "shift+left"
+
+    /// How many are waiting to be opened, or nil when the list isn't right
+    /// above the input box or names another key.
+    public static func count(in lines: [String]) -> Int? {
+        let texts = lines.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        guard let hint = texts.lastIndex(of: "⇧← to answer"), hint > 0 else { return nil }
+        // Next comes the input box: maybe a status line, a rule, then "›".
+        guard texts[(hint + 1)...].prefix(4).contains(where: { $0.hasPrefix("›") }) else { return nil }
+        let words = texts[hint - 1].split(separator: " ")
+        guard words.count == 3, words[0] == "?", ["question", "questions"].contains(words[2]),
+              let count = Int(words[1]), count > 0 else { return nil }
+        return count
     }
 }

@@ -479,7 +479,7 @@ struct OverviewCard: View {
                 // stays the same size.
                 if allowAnswers, agent.state == .blocked {
                     AgentAnswerArea(agent: agent, screen: screen, feed: feed, compact: true, showsQuestion: true,
-                                    activatesApp: false, layoutVersion: layoutVersion)
+                                    activatesApp: false, layoutVersion: layoutVersion, onJump: onJump)
                         .id(agent.answerIdentity)
                         .padding(10)
                         .frame(width: width, alignment: .leading)
