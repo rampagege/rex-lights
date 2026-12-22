@@ -89,7 +89,7 @@ In Rex, open **Settings → General** and turn on **Remote Control** (it's off b
 - In **Settings → Screen Previews**, the overview and jump actions each have a **Global shortcut**. Click **Record…**, then press a key with ⌘, ⌥ or ⌃. You can add ⇧. Esc cancels. Choose a preset or Off from the menu, or click Reset to restore the default. If a combination conflicts with the other action or macOS rejects it, your previous setting is kept.
 - **Click** a light, a row in the list or a screen to jump to that pane in Rex.
 - **Drag** the bar or pet anywhere; the position is remembered. A bar near the left or right edge of a screen grows inward.
-- **Right-click** the bar or pet, or click the menu bar icon, for quick switches, Mark All as Seen and Settings… (⌘,).
+- **Right-click** the bar or pet, or click the menu bar icon, for quick switches, Mark All as Seen and Settings… (⌘,). With Show Idle / Seen Agents off, the bar hides those agents and the menu folds them into one line at the end of its list.
 
 **Answering from a preview** (Settings → Screen Previews; can be turned off):
 

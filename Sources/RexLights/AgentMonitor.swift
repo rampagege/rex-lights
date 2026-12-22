@@ -72,7 +72,7 @@ final class AgentMonitor {
         policy.signal(for: agent, now: now, acknowledgedAt: acknowledged[agent.paneKey])
     }
 
-    /// The agents the bar shows, honouring "show resting agents".
+    /// The agents the bar and the menu show, honouring "show resting agents".
     var visibleAgents: [Agent] {
         settings.showResting ? agents : agents.filter { signal(for: $0) != .resting }
     }

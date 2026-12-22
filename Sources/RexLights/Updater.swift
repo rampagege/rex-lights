@@ -51,6 +51,7 @@ final class Updater {
 
     /// Checks a little after launch, then every few hours, while allowed.
     func start() {
+        Task.detached(priority: .utility) { await Self.packPrevious() }
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: Self.checkInterval, repeats: true) { _ in
             MainActor.assumeIsolated { _ = Task { await self.checkIfAllowed() } }
@@ -176,7 +177,7 @@ final class Updater {
     }
 
     /// Hands the swap to a small script that waits for this process to end,
-    /// keeps the old app in the cache folder, moves the new one in and opens it.
+    /// keeps the old app in the cache folder (see packPrevious), moves the new one in and opens it.
     static func replaceAfterQuit(with newApp: URL) throws {
         let current = Bundle.main.bundleURL
         guard current.pathExtension == "app" else {
@@ -217,6 +218,35 @@ final class Updater {
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         try process.run()
+    }
+
+    /// Zips the app the last update replaced. As an app it would show up next
+    /// to this one in Spotlight, and could be opened in its place. Done here
+    /// and not in the install script, which the version before wrote.
+    nonisolated static func packPrevious() async {
+        let previous = folder.appendingPathComponent("previous", isDirectory: true)
+        let old = previous.appendingPathComponent("Rex Lights.app", isDirectory: true)
+        let fm = FileManager.default
+        guard Bundle.main.bundleURL.pathExtension == "app", fm.fileExists(atPath: old.path) else { return }
+        // Someone may have opened it: leave a running app alone.
+        let path = old.resolvingSymlinksInPath().path
+        let isRunning = await MainActor.run {
+            NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+                .contains { $0.bundleURL?.resolvingSymlinksInPath().path == path }
+        }
+        guard !isRunning else { return }
+
+        let zip = previous.appendingPathComponent("RexLights.zip")
+        let partial = previous.appendingPathComponent("RexLights.partial.zip")
+        try? fm.removeItem(at: partial)
+        guard run("/usr/bin/ditto", ["-c", "-k", "--keepParent", old.path, partial.path]) else {
+            try? fm.removeItem(at: partial)
+            return
+        }
+        try? fm.removeItem(at: zip)
+        guard (try? fm.moveItem(at: partial, to: zip)) != nil else { return }
+        run("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister", ["-u", old.path])
+        try? fm.removeItem(at: old)
     }
 
     @discardableResult

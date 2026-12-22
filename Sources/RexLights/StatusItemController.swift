@@ -46,12 +46,11 @@ struct MenuBuilder {
         header.isEnabled = false
         menu.addItem(header)
 
-        for agent in monitor.agents {
-            let signal = monitor.signal(for: agent)
-            let item = ActionMenuItem("") { [monitor] in monitor.jump(to: agent) }
-            item.attributedTitle = title(for: agent, signal: signal)
-            if let msg = agent.msg { item.toolTip = msg }
-            menu.addItem(item)
+        monitor.visibleAgents.forEach { menu.addItem(agentItem($0)) }
+        if !settings.showResting {
+            // Out of the way, but still one step from a jump.
+            let resting = monitor.agents.filter { monitor.signal(for: $0) == .resting }
+            if !resting.isEmpty { menu.addItem(restingMenu(resting)) }
         }
 
         menu.addItem(.separator())
@@ -105,6 +104,26 @@ struct MenuBuilder {
         menu.addItem(ActionMenuItem(L("Settings…", "设置…"), key: ",", handler: openSettings))
         menu.addItem(ActionMenuItem(L("Quit Rex Lights", "退出 Rex Lights"), key: "q") { NSApp.terminate(nil) })
         return menu
+    }
+
+    private func agentItem(_ agent: Agent) -> NSMenuItem {
+        let item = ActionMenuItem("") { [monitor] in monitor.jump(to: agent) }
+        item.attributedTitle = title(for: agent, signal: monitor.signal(for: agent))
+        if let msg = agent.msg { item.toolTip = msg }
+        return item
+    }
+
+    private func restingMenu(_ agents: [Agent]) -> NSMenuItem {
+        let n = agents.count
+        let title = monitor.agents.count == n
+            ? L("\(n) idle / seen", "\(n) 个空闲 / 已看过")
+            : L("\(n) more idle / seen", "另有 \(n) 个空闲 / 已看过")
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        let submenu = NSMenu()
+        submenu.autoenablesItems = false
+        agents.forEach { submenu.addItem(agentItem($0)) }
+        item.submenu = submenu
+        return item
     }
 
     private func petMenu() -> NSMenuItem {
