@@ -111,10 +111,27 @@ struct BackgroundTurnTests {
     @Test func workStartingUnderAnOldDoneIsNotAReply() {
         #expect(replay([(claude(.done), []), (claude(.done), [shell]), (claude(.done), []), (claude(.done), [shell])])
             == [false, false, false, false])
-        // Only Claude Code is known to leave work running this way.
+    }
+
+    /// The protocol's own way to say it, whichever agent uses it.
+    @Test(arguments: ["claude-code", "codex", "antigravity", "make"])
+    func doneOverWorkingRecordsIsAReplyFromAnyAgent(app: String) {
+        let task = StatusRecord(id: "task", state: .working, app: app)
+        func root(_ state: AgentState) -> StatusRecord { StatusRecord(state: state, app: app) }
         #expect(replay([
-            (StatusRecord(state: .working, app: "make"), [shell]), (StatusRecord(state: .done, app: "make"), [shell]),
-        ]) == [false, false])
+            (root(.working), []), (root(.working), [task]),
+            (root(.done), [task]), // replied
+            (root(.done), [task]), (root(.done), []), (root(.done), [task]),
+        ]) == [false, false, true, false, false, false])
+    }
+
+    @Test func doneAfterItsScreenSaidSoIsNotNews() {
+        let task = StatusRecord(id: "task", state: .working, app: "antigravity")
+        func agy(_ state: AgentState) -> [Agent] { pane(StatusRecord(state: state, app: "antigravity"), [task]) }
+        var turns = BackgroundTurns()
+        _ = turns.update(agy(.working), screens: ["b1": false])
+        #expect(turns.update(agy(.working), screens: ["b1": true]) == ["b1"])
+        #expect(turns.update(agy(.done), screens: [:]).isEmpty)
     }
 
     @Test func aPromptAnsweredWithWorkLeftIsNotAReply() {
