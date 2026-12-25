@@ -333,7 +333,7 @@ final class AgentMonitor {
         // working, so the signals don't tell. A tab being looked at is seen.
         let readsScreens = settings.readsAntigravity && !settings.backgroundSound.isEmpty && demoStart == nil
         antigravity.watch(readsScreens ? records.filter(BackgroundTurns.readsScreen) : [])
-        let ended = turns.update(records, screens: readsScreens ? screens : [:])
+        let ended = turns.update(records, screens: readsScreens ? screens : nil)
         let turnEnded = newAgents.contains {
             ended.contains($0.id) && newSignals[$0.id] == .working
                 && !SeenRules.isWatched($0, visibleWindow: visibleWindow, rexIsFrontmost: rexIsFrontmost)

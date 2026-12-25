@@ -123,6 +123,17 @@ struct InteractionTests {
         watch.take(left, of: [now])
         #expect(reports.last == ["b": true])
 
+        // One look before and one after its record changed don't add up.
+        reports = []
+        watch.take(busy, of: [now])
+        watch.take(left, of: [now])
+        let next = try agent(at: start.addingTimeInterval(0.5))
+        watch.watch([next])
+        watch.take(left, of: [next])
+        #expect(reports == [["b": false]])
+        watch.take(left, of: [next])
+        #expect(reports.last == ["b": true])
+
         // Read before its record changed, or no longer watched.
         reports = []
         watch.watch([try agent(at: start.addingTimeInterval(1))])

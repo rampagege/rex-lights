@@ -292,8 +292,8 @@ struct SettingsView: View {
         } footer: {
             VStack(alignment: .leading, spacing: 10) {
                 footer(L(
-                    "Picking a sound plays it. Sounds you put in ~/Library/Sounds (.aiff, .wav, .caf, .mp3, .m4a) are listed after the built-in ones. At most one sound every three seconds; when alerts coincide, the first enabled sound wins (needs you, failed, finished, background work left).\n\nOnly background work left: Claude Code has replied, but commands, monitors or subagents it started are still running. Its light stays on “working”.\n\nAntigravity doesn’t report that it has replied. When turned on, Rex Lights reads its screen every two seconds, only while it’s working and only in memory.",
-                    "选中一个声音会先播放一遍。放进 ~/Library/Sounds 的声音（.aiff、.wav、.caf、.mp3、.m4a）排在系统声音后面。三秒内最多响一次。同时发生时，按「需要你」「出错」「完成」「只剩后台任务」的顺序播放第一个已开启的声音。\n\n只剩后台任务：Claude Code 已经回完话，但它启动的命令、监视器或子 agent 还在跑。灯仍显示「工作中」。\n\nAntigravity 不会上报自己已经回完话。打开后，Rex Lights 会在它工作期间每两秒读一次它的画面，只在内存里，不写磁盘。"
+                    "Picking a sound plays it. Sounds you put in ~/Library/Sounds (.aiff, .wav, .caf, .mp3, .m4a) are listed after the built-in ones. At most one sound every three seconds; when alerts coincide, the first enabled sound wins (needs you, failed, finished, background work left).\n\nOnly background work left: Claude Code has replied, but commands, monitors or subagents it started are still running. Its light stays on “working”.\n\nAntigravity doesn’t report that it has replied. When turned on, Rex Lights reads its screen every two seconds, only while it’s working and only in memory. Needs a sound picked above.",
+                    "选中一个声音会先播放一遍。放进 ~/Library/Sounds 的声音（.aiff、.wav、.caf、.mp3、.m4a）排在系统声音后面。三秒内最多响一次。同时发生时，按「需要你」「出错」「完成」「只剩后台任务」的顺序播放第一个已开启的声音。\n\n只剩后台任务：Claude Code 已经回完话，但它启动的命令、监视器或子 agent 还在跑。灯仍显示「工作中」。\n\nAntigravity 不会上报自己已经回完话。打开后，Rex Lights 会在它工作期间每两秒读一次它的画面，只在内存里，不写磁盘。上面要先选好声音。"
                 ))
                 Button(L("Open Sounds Folder", "打开声音文件夹")) { Sounds.openUserFolder() }
             }

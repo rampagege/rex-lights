@@ -12,8 +12,8 @@ import Foundation
 /// - now and then the root says `done` though a background record is still
 ///   `working`, which keeps the light on `working`.
 ///
-/// Anything else counts as busy, so new wording costs an alert and never
-/// makes a false one. Codex says `done` as soon as it has replied, whatever
+/// Any other message counts as busy, so changed wording costs an alert
+/// rather than making a false one. Codex says `done` as soon as it has replied, whatever
 /// it left running, so it needs none of this. Antigravity stays `working`
 /// with nothing in its record to tell the two apart; its screen does
 /// (`AntigravityScreen`), for those who let it be read.
@@ -32,11 +32,12 @@ public struct BackgroundTurns: Sendable {
     /// Takes in every record there is now.
     /// - Parameters:
     ///   - records: one agent per record, as `RexModel.agents` gives.
-    ///   - screens: what `AntigravityScreen` just read, by pane.
+    ///   - screens: what `AntigravityScreen` just read, by pane; nil while
+    ///     screens aren't read at all.
     /// - Returns: the panes (`Agent.id`) whose turn ended since the last
     ///   call with only background work left. A pane seen for the first time
     ///   isn't one: it may have been waiting all along.
-    public mutating func update(_ records: [Agent], screens: [String: Bool] = [:]) -> Set<String> {
+    public mutating func update(_ records: [Agent], screens: [String: Bool]? = nil) -> Set<String> {
         var now: [String: Pane] = [:]
         var ended: Set<String> = []
         for (id, pane) in Dictionary(grouping: records, by: \.id) {
@@ -44,7 +45,7 @@ public struct BackgroundTurns: Sendable {
             let before = panes[id]
             let work = pane.filter { !$0.recordID.isEmpty && $0.state == .working }.map(\.recordID)
             let waiting = Self.readsScreen(root)
-                ? screens[id] ?? Self.unread(before)
+                ? screens.flatMap { $0[id] ?? Self.unread(before) }
                 : Self.isWaiting(root, work: work, before: before)
             now[id] = Pane(state: root.state, msg: root.msg, waiting: waiting)
             if waiting == true, before?.waiting == false { ended.insert(id) }
@@ -53,9 +54,12 @@ public struct BackgroundTurns: Sendable {
         return ended
     }
 
+    /// The name Antigravity reports itself under.
+    public static let antigravity = "antigravity"
+
     /// Whether only the screen tells if this root record's agent has replied.
     public static func readsScreen(_ root: Agent) -> Bool {
-        root.recordID.isEmpty && root.app == "antigravity" && root.state == .working
+        root.recordID.isEmpty && root.app == antigravity && root.state == .working
     }
 
     /// Working with no screen read: as before. A turn starts from `idle`,

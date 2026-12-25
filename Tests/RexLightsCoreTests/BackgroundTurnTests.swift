@@ -196,6 +196,14 @@ struct BackgroundTurnTests {
         #expect(replay([
             (agy(.working), false), (agy(.working), true), (agy(.blocked, .permission), nil), (agy(.working), nil), (agy(.working), true),
         ]) == [false, true, false, false, false])
+        // Replied while screens weren't read: turning that on isn't news.
+        var late = BackgroundTurns()
+        _ = late.update(pane(agy(.idle)))
+        _ = late.update(pane(agy(.working)))
+        #expect(late.update(pane(agy(.working)), screens: [:]).isEmpty)
+        #expect(late.update(pane(agy(.working)), screens: ["b1": true]).isEmpty)
+        _ = late.update(pane(agy(.working)), screens: ["b1": false])
+        #expect(late.update(pane(agy(.working)), screens: ["b1": true]) == ["b1"])
         // A reading for another agent's pane says nothing.
         var turns = BackgroundTurns()
         _ = turns.update(pane(StatusRecord(state: .working, app: "codex")))

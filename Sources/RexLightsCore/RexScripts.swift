@@ -107,7 +107,10 @@ public enum RexScripts {
     /// `limit` bytes (read with `blob_read`); the screen is its last `rows`
     /// lines. The export is ASCII (other text is entities), so any byte
     /// offset is a safe place to start.
-    public static func screens(_ targets: [ScreenTarget], limit: Int = 200_000) -> String {
+    /// - Parameter onlyWorking: read a terminal only while the program in
+    ///   front is this app and its root record says `working`; others are
+    ///   left out, their screens unread.
+    public static func screens(_ targets: [ScreenTarget], onlyWorking app: String? = nil, limit: Int = 200_000) -> String {
         let list = targets.filter(\.isValid)
             .map { #"{ s = "\#($0.sessionID)", b = "\#($0.blockID)" }"# }
             .joined(separator: ",\n  ")
@@ -116,6 +119,7 @@ public enum RexScripts {
           \(list)
         }
         local limit = \(limit)
+        local app = \(app.map(lua) ?? "nil")
         local attached = {}
         local out = {}
         local function call(t, method, args)
@@ -123,52 +127,67 @@ public enum RexScripts {
           if ok then return r end
           return nil
         end
+        local function wanted(t)
+          if not app then return true end
+          local p = call(t, "process", nil)
+          local front = p and p.foreground and p.foreground.pid
+          if not front then return false end
+          for _, r in ipairs((call(t, "program_status", nil) or {}).records or {}) do
+            if (r.id or "") == "" then
+              return (r.effective_app or r.app) == app and r.state == "working"
+                and r.owner ~= nil and r.owner.pid == front
+            end
+          end
+          return false
+        end
         for _, t in ipairs(targets) do
           if not attached[t.s] then
             pcall(rex.call, "session.attach", { session_id = t.s })
             attached[t.s] = true
           end
-          local size = call(t, "size", nil)
-          -- Enough bytes for a full screen of styled text, not the whole scrollback.
-          local lim = limit
-          if size and size.rows and size.columns then
-            lim = math.min(limit, math.max(40000, size.rows * size.columns * 24))
-          end
-          local f = call(t, "format", { format = "html", trim = true, max_bytes = lim })
-          local entry = { block_id = t.b }
-          if size then
-            entry.rows = size.rows
-            entry.columns = size.columns
-          end
-          local p = call(t, "process", nil)
-          if p and p.foreground then entry.foreground_pid = p.foreground.pid end
-          local st = call(t, "program_status", nil)
-          -- Which process reported each record: keys go to a record's agent
-          -- only while that process is the one in front.
-          local owners = {}
-          for _, r in ipairs((st and st.records) or {}) do
-            if r.owner and r.owner.pid then table.insert(owners, { id = r.id or "", pid = r.owner.pid }) end
-          end
-          entry.owners = owners
-          if f then
-            if f.id and f.total and f.total > lim then
-              local offset = f.total - lim
-              local parts = {}
-              local guard = 0
-              while offset < f.total and guard < 32 do
-                guard = guard + 1
-                local r = call(t, "blob_read", { id = f.id, offset = offset, max_bytes = 983040 })
-                if not r or not r.data or #r.data == 0 then break end
-                table.insert(parts, r.data)
-                offset = offset + #r.data
-              end
-              entry.html = table.concat(parts)
-              entry.partial = true
-            else
-              entry.html = f.content
+          if wanted(t) then
+            local size = call(t, "size", nil)
+            -- Enough bytes for a full screen of styled text, not the whole scrollback.
+            local lim = limit
+            if size and size.rows and size.columns then
+              lim = math.min(limit, math.max(40000, size.rows * size.columns * 24))
             end
+            local f = call(t, "format", { format = "html", trim = true, max_bytes = lim })
+            local entry = { block_id = t.b }
+            if size then
+              entry.rows = size.rows
+              entry.columns = size.columns
+            end
+            local p = call(t, "process", nil)
+            if p and p.foreground then entry.foreground_pid = p.foreground.pid end
+            local st = call(t, "program_status", nil)
+            -- Which process reported each record: keys go to a record's agent
+            -- only while that process is the one in front.
+            local owners = {}
+            for _, r in ipairs((st and st.records) or {}) do
+              if r.owner and r.owner.pid then table.insert(owners, { id = r.id or "", pid = r.owner.pid }) end
+            end
+            entry.owners = owners
+            if f then
+              if f.id and f.total and f.total > lim then
+                local offset = f.total - lim
+                local parts = {}
+                local guard = 0
+                while offset < f.total and guard < 32 do
+                  guard = guard + 1
+                  local r = call(t, "blob_read", { id = f.id, offset = offset, max_bytes = 983040 })
+                  if not r or not r.data or #r.data == 0 then break end
+                  table.insert(parts, r.data)
+                  offset = offset + #r.data
+                end
+                entry.html = table.concat(parts)
+                entry.partial = true
+              else
+                entry.html = f.content
+              end
+            end
+            table.insert(out, entry)
           end
-          table.insert(out, entry)
         end
         return out
         """
