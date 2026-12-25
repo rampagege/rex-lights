@@ -33,12 +33,14 @@ struct InteractionTests {
         let settings = AppSettings(defaults: defaults)
         #expect(settings.allowAnswers)
         #expect(!settings.hoverDigitKeys)
+        #expect(!settings.readsAntigravity)
         #expect(settings.failedSound == "Basso")
         // Follows the finished sound until it's chosen.
         #expect(settings.backgroundSound == settings.finishedSound)
         settings.hoverDigitKeys = true
         settings.failedSound = ""
         settings.finishedSound = "Submarine"
+        #expect(settings.backgroundSound == "Submarine")
         #expect(AppSettings(defaults: defaults).backgroundSound == "Submarine")
         settings.backgroundSound = ""
         let reopened = AppSettings(defaults: defaults)
@@ -49,9 +51,10 @@ struct InteractionTests {
     }
 
     /// Rex's events, from the snapshot to the sound: the light stays on
-    /// working when only background work is left, and it's heard once.
-    @Test(arguments: ["Tink", ""])
-    func backgroundWorkLeftIsHeardOnce(sound: String) throws {
+    /// working when only background work is left, and it's heard once, unless
+    /// that tab is on screen or the sound is off.
+    @Test(arguments: [("Tink", false), ("", false), ("Tink", true)])
+    func backgroundWorkLeftIsHeardOnce(sound: String, watched: Bool) throws {
         let name = "RexLightsTests.\(UUID())"
         let defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
@@ -61,6 +64,8 @@ struct InteractionTests {
         let monitor = AgentMonitor(settings: settings)
         var played: [String] = []
         monitor.player = { played.append($0) }
+        monitor.soundInterval = 0
+        monitor.frontmostApp = { watched ? AgentMonitor.rexBundleID : "com.apple.finder" }
         let link = HostLink(host: nil, cli: RexCLI(executable: URL(fileURLWithPath: "/usr/bin/false")), monitor: monitor)
         monitor.links = [link]
 
@@ -75,14 +80,56 @@ struct InteractionTests {
             windows: [WindowInfo(id: "w", label: nil, index: 1)],
             blocks: [BlockInfo(id: "b", sessionID: "s", windowID: "w", records: ["": record("", "Running make")])]
         ))
+        monitor.handle(.activeWindowChanged(sessionID: "s", windowID: "w"), from: link)
         send(record("bm0spysp9"))
         #expect(played.isEmpty)
         send(record("", "1 shell still running"))
-        #expect(played == (sound.isEmpty ? [] : [sound]))
+        let expected = sound.isEmpty || watched ? [] : [sound]
+        #expect(played == expected)
+        // Not again, though another sound could play right away.
         monitor.recompute()
-        #expect(played.count == (sound.isEmpty ? 0 : 1))
+        send(record("", "1 shell still running"))
+        #expect(played == expected)
         #expect(monitor.agents.map(monitor.signal(for:)) == [.working])
         #expect(monitor.count(.finished) == 0)
+    }
+
+    @Test func antigravityIsReportedOnceTwoReadsAgree() throws {
+        func agent(at date: Date, state: AgentState = .working) throws -> Agent {
+            var model = RexModel()
+            model.apply(.statusChanged(sessionID: "s", blockID: "b", record: StatusRecord(state: state, app: "antigravity", updatedAt: date)))
+            return try #require(model.agents().first)
+        }
+        func screen(_ footer: String, front: Int = 7) -> [String: TerminalScreen] {
+            ["b": TerminalScreen(lines: [TermLine([TermRun(footer)])], columns: 80, rows: 1, foregroundPID: front, owners: ["": 7])]
+        }
+        let left = screen("? for shortcuts   auto · 1 task(s) · /tasks")
+        let busy = screen("esc to cancel   auto · 1 task(s) · /tasks")
+        var reports: [[String: Bool]] = []
+        let watch = AntigravityWatch(cli: { _ in nil }, report: { reports.append($0) })
+        defer { watch.watch([]) }
+        let start = Date()
+        let now = try agent(at: start)
+        watch.watch([now])
+
+        watch.take(left, of: [now])
+        #expect(reports.isEmpty)
+        watch.take(busy, of: [now])
+        #expect(reports == [["b": false]])
+        watch.take(left, of: [now])
+        watch.take(screen("? for shortcuts   auto · 1 task(s) · /tasks", front: 8), of: [now]) // a shell is in front
+        watch.take(left, of: [now])
+        #expect(reports.count == 1)
+        watch.take(left, of: [now])
+        #expect(reports.last == ["b": true])
+
+        // Read before its record changed, or no longer watched.
+        reports = []
+        watch.watch([try agent(at: start.addingTimeInterval(1))])
+        watch.take(busy, of: [now])
+        watch.watch([])
+        watch.take(busy, of: [now])
+        #expect(reports.isEmpty)
     }
 
     @Test func markAllOnlyAcknowledgesDisplayedResults() {

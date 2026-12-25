@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import RexLightsCore
 
-/// Records captured 2026-12-25 from Claude Code 2.1.358, Codex 0.180.0 and
+/// Records captured 2026-12-25 from Claude Code 2.1.357 and 2.1.358, Codex 0.180.0 and
 /// Antigravity 1.6.4, each asked to start background work and end its turn.
 @Suite("Turns that end with background work still running")
 struct BackgroundTurnTests {
@@ -107,6 +107,15 @@ struct BackgroundTurnTests {
         ]) == [false, true, false, false, true, false])
     }
 
+    @Test func workStartingUnderAnOldDoneIsNotAReply() {
+        #expect(replay([(claude(.done), []), (claude(.done), [shell]), (claude(.done), []), (claude(.done), [shell])])
+            == [false, false, false, false])
+        // Only Claude Code is known to leave work running this way.
+        #expect(replay([
+            (StatusRecord(state: .working, app: "make"), [shell]), (StatusRecord(state: .done, app: "make"), [shell]),
+        ]) == [false, false])
+    }
+
     @Test func aPromptAnsweredWithWorkLeftIsNotAReply() {
         #expect(replay([
             (claude(.working, "Running make"), [agent]),
@@ -147,6 +156,50 @@ struct BackgroundTurnTests {
             (StatusRecord(state: .working, app: "codex", msg: "Reading"), []),
             (StatusRecord(state: .working, app: "codex", msg: "1 shell still running"), []),
         ]) == [false, false])
+    }
+
+    /// Footers captured from Antigravity 1.6.4, 80 columns wide.
+    @Test func antigravitysFooterTells() {
+        func read(_ footer: String) -> Bool? {
+            AntigravityScreen.leftWorkRunning(in: ["  STARTED", String(repeating: "─", count: 80), footer, "", "  "])
+        }
+        #expect(read("? for shortcuts                auto · Gemini Hydrogen · low · 1 task(s) · /tasks") == true)
+        #expect(read("? for shortcuts              auto · Gemini Hydrogen · low · 1 subagent · /agents") == true)
+        #expect(read("esc to cancel                  auto · Gemini Hydrogen · low · 1 task(s) · /tasks") == false)
+        #expect(read("esc to cancel                                       auto · Gemini Hydrogen · low") == false)
+        // Nothing left running, or a menu instead of the footer.
+        #expect(read("? for shortcuts                                     auto · Gemini Hydrogen · low") == nil)
+        #expect(read("↑/↓ Navigate · enter to select") == nil)
+        #expect(AntigravityScreen.leftWorkRunning(in: []) == nil)
+    }
+
+    @Test func antigravityIsHeardThroughItsScreen() {
+        func agy(_ state: AgentState, _ kind: BlockedKind? = nil) -> StatusRecord {
+            StatusRecord(state: state, app: "antigravity", kind: kind)
+        }
+        func replay(_ steps: [(StatusRecord, Bool?)]) -> [Bool] {
+            var turns = BackgroundTurns()
+            return steps.map { step in turns.update(pane(step.0), screens: step.1.map { ["b1": $0] } ?? [:]) == ["b1"] }
+        }
+        #expect(replay([
+            (agy(.idle), nil), (agy(.working), nil), (agy(.working), false),
+            (agy(.working), true), // replied
+            (agy(.working), nil), (agy(.working), true),
+            (agy(.working), false), // woken up
+            (agy(.working), true), // replied again
+            (agy(.done), nil),
+        ]) == [false, false, false, true, false, false, false, true, false])
+        // A turn too short to be seen busy still has a start.
+        #expect(replay([(agy(.done), nil), (agy(.working), nil), (agy(.working), true)]) == [false, false, true])
+        // Waiting when first seen, or again after a subagent's approval.
+        #expect(replay([(agy(.working), nil), (agy(.working), true)]) == [false, false])
+        #expect(replay([
+            (agy(.working), false), (agy(.working), true), (agy(.blocked, .permission), nil), (agy(.working), nil), (agy(.working), true),
+        ]) == [false, true, false, false, false])
+        // A reading for another agent's pane says nothing.
+        var turns = BackgroundTurns()
+        _ = turns.update(pane(StatusRecord(state: .working, app: "codex")))
+        #expect(turns.update(pane(StatusRecord(state: .working, app: "codex")), screens: ["b1": true]).isEmpty)
     }
 
     @Test func panesAreToldApart() {

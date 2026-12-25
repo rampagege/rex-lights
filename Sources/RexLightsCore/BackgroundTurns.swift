@@ -3,7 +3,7 @@ import Foundation
 /// Notices when an agent has replied while work it started still runs.
 ///
 /// Claude Code's root record then stays `working`, because it goes on by
-/// itself once that work ends. What changes when its turn ends (2.1.358):
+/// itself once that work ends. What changes when its turn ends (2.1.357 and 2.1.358):
 ///
 /// - shells, monitors and the like left: `msg` becomes a count, such as
 ///   "1 shell, 1 monitor still running";
@@ -15,13 +15,14 @@ import Foundation
 /// Anything else counts as busy, so new wording costs an alert and never
 /// makes a false one. Codex says `done` as soon as it has replied, whatever
 /// it left running, so it needs none of this. Antigravity stays `working`
-/// with nothing in its record to tell the two apart.
+/// with nothing in its record to tell the two apart; its screen does
+/// (`AntigravityScreen`), for those who let it be read.
 public struct BackgroundTurns: Sendable {
     private struct Pane {
         var state: AgentState
         var msg: String?
-        /// Replied, with only background work left.
-        var waiting: Bool
+        /// Replied, with only background work left; nil when unknown.
+        var waiting: Bool?
     }
 
     private var panes: [String: Pane] = [:]
@@ -29,38 +30,56 @@ public struct BackgroundTurns: Sendable {
     public init() {}
 
     /// Takes in every record there is now.
-    /// - Parameter records: one agent per record, as `RexModel.agents` gives.
+    /// - Parameters:
+    ///   - records: one agent per record, as `RexModel.agents` gives.
+    ///   - screens: what `AntigravityScreen` just read, by pane.
     /// - Returns: the panes (`Agent.id`) whose turn ended since the last
     ///   call with only background work left. A pane seen for the first time
     ///   isn't one: it may have been waiting all along.
-    public mutating func update(_ records: [Agent]) -> Set<String> {
+    public mutating func update(_ records: [Agent], screens: [String: Bool] = [:]) -> Set<String> {
         var now: [String: Pane] = [:]
         var ended: Set<String> = []
         for (id, pane) in Dictionary(grouping: records, by: \.id) {
             guard let root = pane.first(where: { $0.recordID.isEmpty }) else { continue }
             let before = panes[id]
             let work = pane.filter { !$0.recordID.isEmpty && $0.state == .working }.map(\.recordID)
-            let waiting = Self.isWaiting(root, work: work, before: before)
+            let waiting = Self.readsScreen(root)
+                ? screens[id] ?? Self.unread(before)
+                : Self.isWaiting(root, work: work, before: before)
             now[id] = Pane(state: root.state, msg: root.msg, waiting: waiting)
-            if waiting, before?.waiting == false { ended.insert(id) }
+            if waiting == true, before?.waiting == false { ended.insert(id) }
         }
         panes = now
         return ended
     }
 
+    /// Whether only the screen tells if this root record's agent has replied.
+    public static func readsScreen(_ root: Agent) -> Bool {
+        root.recordID.isEmpty && root.app == "antigravity" && root.state == .working
+    }
+
+    /// Working with no screen read: as before. A turn starts from `idle`,
+    /// `done` or `error`; after `blocked` it may be waiting again.
+    private static func unread(_ before: Pane?) -> Bool? {
+        guard let before, before.state != .blocked else { return nil }
+        return before.state == .working ? before.waiting : false
+    }
+
     /// - Parameter work: the records of the background work still running.
     private static func isWaiting(_ root: Agent, work: [String], before: Pane?) -> Bool {
+        guard root.app == "claude-code" else { return false }
         switch root.state {
         case .done:
-            return !work.isEmpty
+            // Work that starts under an old `done` is no reply.
+            guard before?.state == .done else { return !work.isEmpty }
+            return before?.waiting == true && !work.isEmpty
         case .working:
-            guard root.app == "claude-code" else { return false }
             if let msg = root.msg { return countsBackgroundWork(msg) }
             guard work.contains(where: isSubagent), let before, before.state == .working else { return false }
             // Cleared after a step: the turn ended. Cleared after a count:
             // the next one began. Clear already: as before, since the record
             // doesn't change when one of several subagents ends and wakes it.
-            return before.msg == nil ? before.waiting : !before.waiting
+            return before.msg == nil ? before.waiting == true : before.waiting == false
         case .idle, .blocked, .error:
             return false
         }

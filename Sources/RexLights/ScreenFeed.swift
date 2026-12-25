@@ -130,7 +130,7 @@ final class ScreenFeed {
     }
 
     /// Runs off the main thread: the Lua read and the HTML parsing.
-    private nonisolated static func read(_ targets: [ScreenTarget], cli: RexCLI) async throws -> [String: TerminalScreen] {
+    nonisolated static func read(_ targets: [ScreenTarget], cli: RexCLI) async throws -> [String: TerminalScreen] {
         let script = RexScripts.screens(targets.sorted { $0.blockID < $1.blockID })
         let data = try await cli.run(["do", "-", "--json"], stdin: Data(script.utf8), timeout: 5)
         return try RexParser.parseScreens(data)
