@@ -34,11 +34,55 @@ struct InteractionTests {
         #expect(settings.allowAnswers)
         #expect(!settings.hoverDigitKeys)
         #expect(settings.failedSound == "Basso")
+        // Follows the finished sound until it's chosen.
+        #expect(settings.backgroundSound == settings.finishedSound)
         settings.hoverDigitKeys = true
         settings.failedSound = ""
+        settings.finishedSound = "Submarine"
+        #expect(AppSettings(defaults: defaults).backgroundSound == "Submarine")
+        settings.backgroundSound = ""
         let reopened = AppSettings(defaults: defaults)
         #expect(reopened.hoverDigitKeys)
         #expect(reopened.failedSound.isEmpty)
+        #expect(reopened.finishedSound == "Submarine")
+        #expect(reopened.backgroundSound.isEmpty)
+    }
+
+    /// Rex's events, from the snapshot to the sound: the light stays on
+    /// working when only background work is left, and it's heard once.
+    @Test(arguments: ["Tink", ""])
+    func backgroundWorkLeftIsHeardOnce(sound: String) throws {
+        let name = "RexLightsTests.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let settings = AppSettings(defaults: defaults)
+        settings.finishedSound = "Pop"
+        settings.backgroundSound = sound
+        let monitor = AgentMonitor(settings: settings)
+        var played: [String] = []
+        monitor.player = { played.append($0) }
+        let link = HostLink(host: nil, cli: RexCLI(executable: URL(fileURLWithPath: "/usr/bin/false")), monitor: monitor)
+        monitor.links = [link]
+
+        func record(_ id: String = "", _ msg: String? = nil) -> StatusRecord {
+            StatusRecord(id: id, state: .working, app: "claude-code", msg: msg, updatedAt: Date())
+        }
+        func send(_ record: StatusRecord) {
+            monitor.handle(.statusChanged(sessionID: "s", blockID: "b", record: record), from: link)
+        }
+        link.apply(snapshot: RexSnapshot(
+            sessions: [SessionInfo(id: "s", label: "app", order: 0)],
+            windows: [WindowInfo(id: "w", label: nil, index: 1)],
+            blocks: [BlockInfo(id: "b", sessionID: "s", windowID: "w", records: ["": record("", "Running make")])]
+        ))
+        send(record("bm0spysp9"))
+        #expect(played.isEmpty)
+        send(record("", "1 shell still running"))
+        #expect(played == (sound.isEmpty ? [] : [sound]))
+        monitor.recompute()
+        #expect(played.count == (sound.isEmpty ? 0 : 1))
+        #expect(monitor.agents.map(monitor.signal(for:)) == [.working])
+        #expect(monitor.count(.finished) == 0)
     }
 
     @Test func markAllOnlyAcknowledgesDisplayedResults() {

@@ -27,12 +27,15 @@ final class AgentMonitor {
 
     @ObservationIgnored private var acknowledged: [RexKey: Date] = [:]
     @ObservationIgnored private var signals: [String: Signal] = [:]
+    @ObservationIgnored private var turns = BackgroundTurns()
     @ObservationIgnored private var hasLoaded = false
     @ObservationIgnored private var cli: RexCLI?
     /// This Mac first, then the other hosts in `rex hosts` order.
-    @ObservationIgnored private var links: [HostLink] = []
+    @ObservationIgnored var links: [HostLink] = []
     @ObservationIgnored private var timers: [Timer] = []
     @ObservationIgnored private var lastSound = Date.distantPast
+    /// Plays a sound by name.
+    @ObservationIgnored var player: (String) -> Void = { NSSound(named: NSSound.Name($0))?.play() }
     /// The tab Rex.app showed most recently, from `size_changed` and
     /// `active_window_changed` on any host.
     @ObservationIgnored private var visibleWindow: RexKey?
@@ -318,12 +321,20 @@ final class AgentMonitor {
         for agent in newAgents {
             newSignals[agent.id] = policy.signal(for: agent, now: now, acknowledgedAt: acknowledged[agent.paneKey])
         }
-        if onlyIfChanged, newAgents == agents, newSignals == signals { return }
+        // Replied, with only background work left: the light stays on
+        // working, so the signals don't tell. A tab being looked at is seen.
+        let ended = turns.update(records)
+        let turnEnded = newAgents.contains {
+            ended.contains($0.id) && newSignals[$0.id] == .working
+                && !SeenRules.isWatched($0, visibleWindow: visibleWindow, rexIsFrontmost: rexIsFrontmost)
+        }
+        if onlyIfChanged, !turnEnded, newAgents == agents, newSignals == signals { return }
         self.now = now
 
         if hasLoaded, !silently, let sound = SoundList.alert(
             previous: signals, current: newSignals, needed: settings.neededSound,
-            failed: settings.failedSound, finished: settings.finishedSound
+            failed: settings.failedSound, finished: settings.finishedSound,
+            turnEnded: turnEnded, background: settings.backgroundSound
         ) {
             playSound(sound)
         }
@@ -340,7 +351,7 @@ final class AgentMonitor {
     private func playSound(_ name: String) {
         guard Date().timeIntervalSince(lastSound) > 3 else { return }
         lastSound = Date()
-        NSSound(named: NSSound.Name(name))?.play()
+        player(name)
     }
 
     // MARK: Actions

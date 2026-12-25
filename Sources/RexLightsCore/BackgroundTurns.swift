@@ -1,0 +1,90 @@
+import Foundation
+
+/// Notices when an agent has replied while work it started still runs.
+///
+/// Claude Code's root record then stays `working`, because it goes on by
+/// itself once that work ends. What changes when its turn ends (2.1.358):
+///
+/// - shells, monitors and the like left: `msg` becomes a count, such as
+///   "1 shell, 1 monitor still running";
+/// - a background subagent left: `msg` is cleared. During a turn it keeps
+///   naming the last step, also between steps;
+/// - now and then the root says `done` though a background record is still
+///   `working`, which keeps the light on `working`.
+///
+/// Anything else counts as busy, so new wording costs an alert and never
+/// makes a false one. Codex says `done` as soon as it has replied, whatever
+/// it left running, so it needs none of this. Antigravity stays `working`
+/// with nothing in its record to tell the two apart.
+public struct BackgroundTurns: Sendable {
+    private struct Pane {
+        var state: AgentState
+        var msg: String?
+        /// Replied, with only background work left.
+        var waiting: Bool
+    }
+
+    private var panes: [String: Pane] = [:]
+
+    public init() {}
+
+    /// Takes in every record there is now.
+    /// - Parameter records: one agent per record, as `RexModel.agents` gives.
+    /// - Returns: the panes (`Agent.id`) whose turn ended since the last
+    ///   call with only background work left. A pane seen for the first time
+    ///   isn't one: it may have been waiting all along.
+    public mutating func update(_ records: [Agent]) -> Set<String> {
+        var now: [String: Pane] = [:]
+        var ended: Set<String> = []
+        for (id, pane) in Dictionary(grouping: records, by: \.id) {
+            guard let root = pane.first(where: { $0.recordID.isEmpty }) else { continue }
+            let before = panes[id]
+            let work = pane.filter { !$0.recordID.isEmpty && $0.state == .working }.map(\.recordID)
+            let waiting = Self.isWaiting(root, work: work, before: before)
+            now[id] = Pane(state: root.state, msg: root.msg, waiting: waiting)
+            if waiting, before?.waiting == false { ended.insert(id) }
+        }
+        panes = now
+        return ended
+    }
+
+    /// - Parameter work: the records of the background work still running.
+    private static func isWaiting(_ root: Agent, work: [String], before: Pane?) -> Bool {
+        switch root.state {
+        case .done:
+            return !work.isEmpty
+        case .working:
+            guard root.app == "claude-code" else { return false }
+            if let msg = root.msg { return countsBackgroundWork(msg) }
+            guard work.contains(where: isSubagent), let before, before.state == .working else { return false }
+            // Cleared after a step: the turn ended. Cleared after a count:
+            // the next one began. Clear already: as before, since the record
+            // doesn't change when one of several subagents ends and wakes it.
+            return before.msg == nil ? before.waiting : !before.waiting
+        case .idle, .blocked, .error:
+            return false
+        }
+    }
+
+    /// Subagents have long hex IDs ("af14dc1a0bc67d179"); shells and
+    /// monitors have short ones ("bm0spysp9").
+    private static func isSubagent(_ id: String) -> Bool {
+        id.count >= 16 && id.allSatisfy(\.isHexDigit)
+    }
+
+    /// Whether `msg` is Claude Code's count of what still runs, such as
+    /// "2 shells still running" or "1 shell, 1 monitor still running".
+    static func countsBackgroundWork(_ msg: String) -> Bool {
+        let ending = " still running"
+        guard msg.hasSuffix(ending) else { return false }
+        return msg.dropLast(ending.count).components(separatedBy: ", ").allSatisfy { part in
+            let words = part.split(separator: " ", omittingEmptySubsequences: false)
+            guard words.count >= 2, let count = Int(words[0]), count > 0, let last = words.last else { return false }
+            return kinds.contains(last.hasSuffix("s") ? String(last.dropLast()) : String(last))
+        }
+    }
+
+    /// What Claude Code counts ("shell", "MCP task", "cloud dynamic
+    /// workflow"…), by last word.
+    private static let kinds: Set<String> = ["shell", "monitor", "task", "workflow", "agent", "subagent", "session"]
+}

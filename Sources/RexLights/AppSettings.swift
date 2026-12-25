@@ -47,6 +47,9 @@ final class AppSettings {
     var neededSound: String { didSet { save(neededSound, "neededSound") } }
     var failedSound: String { didSet { save(failedSound, "failedSound") } }
     var finishedSound: String { didSet { save(finishedSound, "finishedSound") } }
+    /// Played when an agent has replied and only work it left in the
+    /// background still runs (`BackgroundTurns`).
+    var backgroundSound: String { didSet { save(backgroundSound, "backgroundSound") } }
 
     // Screen previews.
     /// Resting the pointer on a light shows that agent's screen.
@@ -106,10 +109,13 @@ final class AppSettings {
             legacyOn: defaults.object(forKey: "soundWhenNeeded") as? Bool, defaultOn: true, legacySound: "Glass"
         )
         failedSound = defaults.string(forKey: "failedSound") ?? "Basso"
-        finishedSound = SoundList.migrated(
+        let finished = SoundList.migrated(
             stored: defaults.string(forKey: "finishedSound"),
             legacyOn: defaults.object(forKey: "soundWhenFinished") as? Bool, defaultOn: false, legacySound: "Pop"
         )
+        finishedSound = finished
+        // Until one is chosen it's the finished sound: both mean "it replied".
+        backgroundSound = defaults.string(forKey: "backgroundSound") ?? finished
         hoverPreview = defaults.object(forKey: "hoverPreview") as? Bool ?? true
         hoverDigitKeys = defaults.bool(forKey: "hoverDigitKeys")
         overviewButton = defaults.object(forKey: "overviewButton") as? Bool ?? true
