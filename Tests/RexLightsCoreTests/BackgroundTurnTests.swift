@@ -38,6 +38,7 @@ struct BackgroundTurnTests {
             "", "still running", "Running sleep 12 test", "Checking whether 1 shell still running",
             "1 shell still running?", "1 shell", "2 tests still running", "shell still running",
             "1 shell,, 1 monitor still running", "0 shells still running", "Waiting for 1 background agent",
+            "1 of 3 tasks still running", "2 test shells still running", "1 task still running",
         ] { #expect(!BackgroundTurns.countsBackgroundWork(msg), "\(msg)") }
     }
 

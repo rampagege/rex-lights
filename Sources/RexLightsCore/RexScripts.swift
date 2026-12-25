@@ -109,7 +109,8 @@ public enum RexScripts {
     /// offset is a safe place to start.
     /// - Parameter onlyWorking: read a terminal only while the program in
     ///   front is this app and its root record says `working`; others are
-    ///   left out, their screens unread.
+    ///   left out, their screens unread. Checked again after the read, and
+    ///   a screen another program may have drawn on isn't returned.
     public static func screens(_ targets: [ScreenTarget], onlyWorking app: String? = nil, limit: Int = 200_000) -> String {
         let list = targets.filter(\.isValid)
             .map { #"{ s = "\#($0.sessionID)", b = "\#($0.blockID)" }"# }
@@ -186,7 +187,7 @@ public enum RexScripts {
                 entry.html = f.content
               end
             end
-            table.insert(out, entry)
+            if wanted(t) then table.insert(out, entry) end
           end
         end
         return out

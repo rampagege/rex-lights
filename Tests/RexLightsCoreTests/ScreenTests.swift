@@ -202,6 +202,8 @@ struct ScreenScriptTests {
         let check = try #require(script.range(of: "if wanted(t) then"))
         let read = try #require(script.range(of: #""format""#))
         #expect(check.upperBound < read.lowerBound)
+        // And again before it's handed over.
+        #expect(script[read.upperBound...].contains("if wanted(t) then table.insert(out, entry) end"))
     }
 
     @Test func oddIDsAreLeftOut() {

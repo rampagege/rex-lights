@@ -101,13 +101,16 @@ public struct BackgroundTurns: Sendable {
         let ending = " still running"
         guard msg.hasSuffix(ending) else { return false }
         return msg.dropLast(ending.count).components(separatedBy: ", ").allSatisfy { part in
-            let words = part.split(separator: " ", omittingEmptySubsequences: false)
-            guard words.count >= 2, let count = Int(words[0]), count > 0, let last = words.last else { return false }
-            return kinds.contains(last.hasSuffix("s") ? String(last.dropLast()) : String(last))
+            let words = part.split(separator: " ", maxSplits: 1)
+            guard words.count == 2, let count = Int(words[0]), count > 0 else { return false }
+            return kinds.contains(String(count == 1 ? words[1] : words[1].dropLast(words[1].hasSuffix("s") ? 1 : 0)))
         }
     }
 
-    /// What Claude Code counts ("shell", "MCP task", "cloud dynamic
-    /// workflow"…), by last word.
-    private static let kinds: Set<String> = ["shell", "monitor", "task", "workflow", "agent", "subagent", "session"]
+    /// What Claude Code counts, as 2.1.358 names one of each. Shells and
+    /// monitors were seen in a record, the others only in the program.
+    private static let kinds: Set<String> = [
+        "shell", "monitor", "background agent", "MCP task", "Artifact comment monitor",
+        "background dynamic workflow", "cloud dynamic workflow",
+    ]
 }
