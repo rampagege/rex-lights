@@ -2,21 +2,27 @@ import Foundation
 
 /// Notices when an agent has replied while work it started still runs.
 ///
-/// Claude Code's root record then stays `working`, because it goes on by
-/// itself once that work ends. What changes when its turn ends (2.1.357 and 2.1.358):
+/// The Program Status Protocol (OSC 7501) can say so by state alone: the
+/// root record is `done` while records beneath it are `working`. That counts
+/// for every agent, and keeps the light on `working`.
+///
+/// Claude Code mostly leaves its root on `working` instead, because it goes
+/// on by itself once that work ends. Until it reports `done`, its `msg` is a
+/// stopgap (2.1.357 and 2.1.358). The protocol means `msg` for people, not
+/// programs, so delete this part once the states are enough:
 ///
 /// - shells, monitors and the like left: `msg` becomes a count, such as
 ///   "1 shell, 1 monitor still running";
 /// - a background subagent left: `msg` is cleared. During a turn it keeps
-///   naming the last step, also between steps;
-/// - now and then the root says `done` though a background record is still
-///   `working`, which keeps the light on `working`.
+///   naming the last step, also between steps.
 ///
 /// Any other message counts as busy, so changed wording costs an alert
-/// rather than making a false one. Codex says `done` as soon as it has replied, whatever
-/// it left running, so it needs none of this. Antigravity stays `working`
-/// with nothing in its record to tell the two apart; its screen does
-/// (`AntigravityScreen`), for those who let it be read.
+/// rather than making a false one.
+///
+/// Codex says `done` as soon as it has replied and has no records for what
+/// it left running: the finished sound covers it. Antigravity stays
+/// `working` with nothing in its record to tell the two apart; its screen
+/// does (`AntigravityScreen`), for those who let it be read.
 public struct BackgroundTurns: Sendable {
     private struct Pane {
         var state: AgentState
@@ -48,7 +54,9 @@ public struct BackgroundTurns: Sendable {
                 ? screens.flatMap { $0[id] ?? Self.unread(before) }
                 : Self.isWaiting(root, work: work, before: before)
             now[id] = Pane(state: root.state, msg: root.msg, waiting: waiting)
-            if waiting == true, before?.waiting == false { ended.insert(id) }
+            guard waiting == true, let before else { continue }
+            // Turning `done` is a reply even if it was unknown until then.
+            if before.waiting == false || (before.waiting == nil && root.state == .done) { ended.insert(id) }
         }
         panes = now
         return ended
@@ -71,13 +79,14 @@ public struct BackgroundTurns: Sendable {
 
     /// - Parameter work: the records of the background work still running.
     private static func isWaiting(_ root: Agent, work: [String], before: Pane?) -> Bool {
-        guard root.app == "claude-code" else { return false }
         switch root.state {
         case .done:
             // Work that starts under an old `done` is no reply.
             guard before?.state == .done else { return !work.isEmpty }
             return before?.waiting == true && !work.isEmpty
         case .working:
+            // The stopgap: Claude Code's `msg`.
+            guard root.app == "claude-code" else { return false }
             if let msg = root.msg { return countsBackgroundWork(msg) }
             guard work.contains(where: isSubagent), let before, before.state == .working else { return false }
             // Cleared after a step: the turn ended. Cleared after a count:
