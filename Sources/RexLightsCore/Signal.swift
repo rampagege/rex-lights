@@ -104,10 +104,18 @@ public struct TabSwitchFilter: Sendable {
 
 /// Decides when a result counts as seen without the user clicking it.
 public enum SeenRules {
+    /// Whether the user is looking right at an agent's tab.
+    public static func isWatched(_ agent: Agent, visibleWindow: RexKey?, rexIsFrontmost: Bool) -> Bool {
+        guard rexIsFrontmost, let visibleWindow else { return false }
+        return agent.windowKey == visibleWindow
+    }
+
     /// Finished or failed agents in the tab on screen count as seen while
     /// Rex is the frontmost app: the user is looking right at them.
     public static func seen(agents: [Agent], visibleWindow: RexKey?, rexIsFrontmost: Bool) -> [Agent] {
-        guard rexIsFrontmost, let visibleWindow else { return [] }
-        return agents.filter { $0.windowKey == visibleWindow && ($0.state == .done || $0.state == .error) }
+        agents.filter {
+            ($0.state == .done || $0.state == .error)
+                && isWatched($0, visibleWindow: visibleWindow, rexIsFrontmost: rexIsFrontmost)
+        }
     }
 }

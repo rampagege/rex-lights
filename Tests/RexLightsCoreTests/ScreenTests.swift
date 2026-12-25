@@ -193,6 +193,19 @@ struct ScreenScriptTests {
         #expect(script.contains(#"{ s = "session:01a22a6d-de2d-72e2", b = "block:01a22a6d-de2d-73eb" }"#))
     }
 
+    @Test func onlyAWorkingAppsScreenCanBeAskedFor() throws {
+        let target = ScreenTarget(sessionID: "session:01a2", blockID: "block:01a2")
+        #expect(RexScripts.screens([target]).contains("local app = nil"))
+        let script = RexScripts.screens([target], onlyWorking: "antigravity")
+        #expect(script.contains(#"local app = "antigravity""#))
+        // Checked before anything on the screen is asked for.
+        let check = try #require(script.range(of: "if wanted(t) then"))
+        let read = try #require(script.range(of: #""format""#))
+        #expect(check.upperBound < read.lowerBound)
+        // And again before it's handed over.
+        #expect(script[read.upperBound...].contains("if wanted(t) then table.insert(out, entry) end"))
+    }
+
     @Test func oddIDsAreLeftOut() {
         let bad = ScreenTarget(sessionID: "s\"; os.exit() --", blockID: "block:1")
         #expect(!bad.isValid)

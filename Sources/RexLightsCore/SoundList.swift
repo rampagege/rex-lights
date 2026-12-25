@@ -8,14 +8,18 @@ public enum SoundList {
     /// One alert per update. A muted event leaves room for the next one.
     /// Initial snapshots are silent in the monitor. After that, a short-lived
     /// agent may report a failure before we have ever seen it working.
+    /// - Parameter turnEnded: an agent has just replied and left only
+    ///   background work running (`BackgroundTurns`). Its light stays on
+    ///   `working`, so the signals don't tell.
     public static func alert(previous: [String: Signal], current: [String: Signal],
-                             needed: String, failed: String, finished: String) -> String? {
+                             needed: String, failed: String, finished: String,
+                             turnEnded: Bool = false, background: String = "") -> String? {
         for (signal, name) in [(Signal.needsYou, needed), (.failed, failed), (.finished, finished)] where !name.isEmpty {
             if current.contains(where: { id, value in
                 value == signal && previous[id] != signal && (signal != .finished || previous[id] != nil)
             }) { return name }
         }
-        return nil
+        return turnEnded && !background.isEmpty ? background : nil
     }
 
     /// Playable names from a folder's file names: no extension, each once,

@@ -286,11 +286,14 @@ struct SettingsView: View {
             soundRow(L("When an agent needs you", "agent 需要你时"), selection: $settings.neededSound)
             soundRow(L("When an agent fails", "agent 出错时"), selection: $settings.failedSound)
             soundRow(L("When an agent finishes", "agent 完成时"), selection: $settings.finishedSound)
+            soundRow(L("When only background work is left", "agent 回完话、只剩后台任务时"), selection: $settings.backgroundSound)
+            Toggle(L("Also for Antigravity, by reading its screen", "Antigravity 也提示（需要读它的画面）"), isOn: $settings.readsAntigravity)
+                .disabled(settings.backgroundSound.isEmpty)
         } footer: {
             VStack(alignment: .leading, spacing: 10) {
                 footer(L(
-                    "Picking a sound plays it. Sounds you put in ~/Library/Sounds (.aiff, .wav, .caf, .mp3, .m4a) are listed after the built-in ones. At most one sound every three seconds; when alerts coincide, the first enabled sound wins (needs you, failed, finished).",
-                    "选中一个声音会先播放一遍。放进 ~/Library/Sounds 的声音（.aiff、.wav、.caf、.mp3、.m4a）排在系统声音后面。三秒内最多响一次。同时发生时，按「需要你」「出错」「完成」的顺序播放第一个已开启的声音。"
+                    "Picking a sound plays it. Sounds you put in ~/Library/Sounds (.aiff, .wav, .caf, .mp3, .m4a) are listed after the built-in ones. At most one sound every three seconds; when alerts coincide, the first enabled sound wins (needs you, failed, finished, background work left).\n\nOnly background work left: Claude Code has replied, but commands, monitors or subagents it started are still running. Its light stays on “working”.\n\nAntigravity doesn’t report that it has replied. When turned on, Rex Lights reads its screen every two seconds, only while it’s working and only in memory, also on the other machines Rex is connected to. Not while the sound above is None.",
+                    "选中一个声音会先播放一遍。放进 ~/Library/Sounds 的声音（.aiff、.wav、.caf、.mp3、.m4a）排在系统声音后面。三秒内最多响一次。同时发生时，按「需要你」「出错」「完成」「只剩后台任务」的顺序播放第一个已开启的声音。\n\n只剩后台任务：Claude Code 已经回完话，但它启动的命令、监视器或子 agent 还在跑。灯仍显示「工作中」。\n\nAntigravity 不会上报自己已经回完话。打开后，Rex Lights 会在它工作期间每两秒读一次它的画面，只在内存里，不写磁盘；Rex 连着的其他机器也一样。上面的声音选「无」时不读。"
                 ))
                 Button(L("Open Sounds Folder", "打开声音文件夹")) { Sounds.openUserFolder() }
             }

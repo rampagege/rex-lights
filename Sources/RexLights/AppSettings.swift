@@ -47,6 +47,20 @@ final class AppSettings {
     var neededSound: String { didSet { save(neededSound, "neededSound") } }
     var failedSound: String { didSet { save(failedSound, "failedSound") } }
     var finishedSound: String { didSet { save(finishedSound, "finishedSound") } }
+    /// Played when an agent has replied and only work it left in the
+    /// background still runs (`BackgroundTurns`). The finished sound until
+    /// one is chosen: both mean "it replied".
+    var backgroundSound: String {
+        get { chosenBackgroundSound ?? finishedSound }
+        set {
+            chosenBackgroundSound = newValue
+            save(newValue, "backgroundSound")
+        }
+    }
+    private var chosenBackgroundSound: String?
+    /// Read the screens of working Antigravity agents to know when they
+    /// have replied. Opt in: other screens are read only for previews.
+    var readsAntigravity: Bool { didSet { save(readsAntigravity, "readsAntigravity") } }
 
     // Screen previews.
     /// Resting the pointer on a light shows that agent's screen.
@@ -110,6 +124,8 @@ final class AppSettings {
             stored: defaults.string(forKey: "finishedSound"),
             legacyOn: defaults.object(forKey: "soundWhenFinished") as? Bool, defaultOn: false, legacySound: "Pop"
         )
+        chosenBackgroundSound = defaults.string(forKey: "backgroundSound")
+        readsAntigravity = defaults.bool(forKey: "readsAntigravity")
         hoverPreview = defaults.object(forKey: "hoverPreview") as? Bool ?? true
         hoverDigitKeys = defaults.bool(forKey: "hoverDigitKeys")
         overviewButton = defaults.object(forKey: "overviewButton") as? Bool ?? true
